@@ -196,37 +196,31 @@ label.chk.big{font-size:14px;color:var(--ink)}
 .rtable td:not(:first-child){text-align:right;white-space:nowrap}
 .rpanel .empty{color:var(--muted);font-size:13.5px}
 #resStatus:empty{display:none}
-.defbar{align-self:stretch;padding:12px 12px 10px;overflow:auto;min-height:0;--c-def:#8a5a1f;--c-nfm:#3d7a3a;--c-suds:var(--water);--c-pfr:#6c4a7e}
-.defhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin-bottom:10px}
-.defhead h3{font-size:15px;margin:0}
-.defhead .unit{font-size:12.5px;line-height:1.4}
-.defcats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.defcat,.defitem{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;color:var(--ink);cursor:pointer;text-align:center}
-.defcat{padding:10px 6px 8px;font-size:12.5px;font-weight:600;line-height:1.25;min-height:76px}
-.defcat svg{width:30px;height:30px;color:var(--cc)}
-.defcat .cnt{font-weight:400;font-size:11.5px;color:var(--muted)}
-.defcat[aria-pressed="true"]{border-color:var(--cc);box-shadow:inset 0 0 0 1px var(--cc);background:color-mix(in srgb,var(--cc) 7%,#fff)}
-.defitems{margin-top:8px;padding:8px;border-radius:8px;background:color-mix(in srgb,var(--cc) 5%,#f4f6f6);border:1px solid color-mix(in srgb,var(--cc) 25%,var(--line))}
-.defsrc{font-size:12px;margin:0 2px 8px}
-.defgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px}
-.defitem{padding:8px 4px 7px;font-size:12px;line-height:1.2;min-height:62px}
-.defitem svg{width:24px;height:24px;color:var(--cc)}
-.defitem[aria-pressed="true"]{background:var(--cc);border-color:var(--cc);color:#fff}
-.defitem[aria-pressed="true"] svg{color:#fff}
-.defcat:focus-visible,.defitem:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.defempty{grid-column:1/-1;font-size:12.5px;color:var(--muted);line-height:1.45;margin:0 2px}
-.defparams{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;margin-top:10px}
+.defbar{position:absolute;top:14px;z-index:550;padding:8px;--c-def:#8a5a1f;--c-nfm:#3d7a3a;--c-suds:var(--water);--c-pfr:#6c4a7e;--c-placed:var(--ink);
+  left:calc(28px + min(340px,100% - 28px));right:calc(28px + min(520px,100% - 380px));max-height:calc(100% - 228px);overflow:auto}
+.defstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px}
+.deftile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px 4px 8px;min-height:70px;
+  border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit;font-size:12px;line-height:1.2;color:var(--ink);cursor:pointer;text-align:center;position:relative}
+.deftile svg{width:26px;height:26px;color:var(--cc)}
+.deftile .badge{position:absolute;top:4px;right:5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--cc);color:#fff;font-size:10.5px;font-weight:600;line-height:17px}
+.deftile[aria-pressed="true"]{background:var(--cc);border-color:var(--cc);color:#fff}
+.deftile[aria-pressed="true"] svg{color:#fff}
+.deftile.back{background:color-mix(in srgb,var(--cc) 8%,#fff);border-color:color-mix(in srgb,var(--cc) 35%,var(--line))}
+.deftile:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.defempty{grid-column:2/-1;align-self:center;font-size:12.5px;color:var(--muted);line-height:1.4;margin:0 6px}
+.defparams{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px;margin-top:8px}
 .defparams:empty{display:none}
-.defhint{font-size:12.5px;color:#8e3b46;margin-top:8px;line-height:1.45}
+.defparams label{display:flex;align-items:center;gap:6px;color:var(--muted)}
+.defparams .num{width:84px;padding:4px 6px;font-size:13px}
+.defhint{font-size:12px;color:#8e3b46;margin-top:6px;line-height:1.4}
 .defhint:empty{display:none}
-.defplaced{margin-top:10px;font-size:13px}
-.defplaced summary{cursor:pointer;color:var(--muted)}
-.defplaced .deflist{max-height:190px;overflow:auto}
+.defbar .deflist{max-height:220px;overflow:auto;margin:8px 0 0}
 .deflist{list-style:none;margin:6px 0 0;padding:0;font-size:13px}
 .deflist li{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 0;border-top:1px solid var(--line)}
 .deflist .swatch{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .in3d .leaflet-control-zoom{display:none}
-@media (max-width:760px){.rightcol{top:auto;bottom:250px;right:14px;width:calc(100% - 28px);max-height:calc(100% - 270px)}.defcats{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:1100px){.defbar{top:auto;bottom:214px;left:50%;right:auto;transform:translateX(-50%);width:min(560px,calc(100% - 28px));max-height:40%}}
+@media (max-width:760px){.rightcol{top:auto;bottom:250px;right:14px;width:calc(100% - 28px);max-height:calc(100% - 270px)}.defbar{bottom:370px}}
 .full{grid-column:1/-1;margin:0}
 .rivrow{display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .rivrow:first-child{padding-top:0}
@@ -249,6 +243,12 @@ label.chk.big{font-size:14px;color:var(--ink)}
 <body>
 <div id="map" role="region" aria-label="Flood map"></div>
 <div id="view3d" role="region" aria-label="3D view of the area" hidden></div>
+<div class="panel defbar" id="defPanel" hidden>
+  <div class="defstrip" id="defStrip" role="toolbar" aria-label="Flood defences"></div>
+  <ul class="deflist" id="defList" hidden></ul>
+  <div class="defparams" id="defParams"></div>
+  <div class="defhint" id="defHint"></div>
+</div>
 <div class="rightcol" id="rightcol">
 <div class="viewbar panel" id="viewbar">
   <div class="seg mini" role="group" aria-label="View">
@@ -261,25 +261,12 @@ label.chk.big{font-size:14px;color:var(--ink)}
     <label class="unit" style="display:flex;gap:6px;align-items:center" title="Exaggerates the ground only; buildings keep their real heights">Ground
       <select class="num" id="exag" style="width:auto;padding:4px 6px;font-size:13px"><option value="1" selected>×1</option><option value="2">×2</option><option value="3">×3</option><option value="5">×5</option></select></label>
     <label class="chk"><input type="checkbox" id="treesOn" checked> Trees</label>
-    <button type="button" class="ghost sm" id="defBtn" aria-expanded="false">Defences</button>
     <button type="button" class="linkbtn" id="resetV">Reset</button>
   </div>
   <label class="unit" id="gotoWrap" hidden>Go to
     <select class="num" id="goto3d" style="width:auto;padding:4px 6px;font-size:13px" aria-label="Go to a building"></select></label>
   <div class="v3note" id="v3hint" style="font-size:11.5px" hidden>Drag to rotate · right-drag, Shift-drag or arrow keys to move · wheel to zoom where you point</div>
   <div class="v3note" id="v3note"></div>
-</div>
-<div class="panel defbar" id="defPanel" hidden>
-  <div class="defhead"><h3>Your flood defences</h3>
-    <span class="unit">Draw them on the 3D model, then run a scenario. They're built into that run only; the area itself isn't changed.</span></div>
-  <div class="defcats" id="defCats" role="group" aria-label="Kinds of defence"></div>
-  <div class="defitems" id="defItems" hidden>
-    <div class="defsrc unit" id="defSrc"></div>
-    <div class="defgrid" id="defGrid" role="group"></div>
-  </div>
-  <div class="defparams" id="defParams"></div>
-  <div class="defhint" id="defHint"></div>
-  <details class="defplaced" id="defPlaced"><summary id="defPlacedSum">Placed (0)</summary><ul class="deflist" id="defList"></ul></details>
 </div>
 </div>
 
@@ -852,7 +839,7 @@ function setView(v){
   $('gotoWrap').hidden = v !== '3d' || !IFCB.length;
   document.body.classList.toggle('in3d', v === '3d');
   if(window.V3) V3.show(v === '3d');
-  $('defBtn').hidden = v !== '3d'; if(v !== '3d'){ $('defPanel').hidden = true; if(typeof cancelDef === 'function' && draft) cancelDef(); }
+  $('defPanel').hidden = v !== '3d'; if(v !== '3d' && typeof cancelDef === 'function' && draft) cancelDef();
   if(typeof updateDiff === 'function') updateDiff();
   if(v === 'map') setTimeout(() => map.invalidateSize(), 50);
 }
@@ -1580,48 +1567,56 @@ const ICON = {
   swale: '<path d="M2 11c4 0 5 6 10 6s6-6 10-6"/><path d="M4 10V7M6 11V8M18 11V8M20 10V7"/><path d="M8 15.5h8"/>',
   greenroof: '<path d="M5 20v-9h14v9"/><path d="M3 11l9-6 9 6"/><path d="M5 8.5l7-4.7 7 4.7" stroke-width="2.8" opacity=".55"/><path d="M10 20v-5h4v5"/>',
   basin: '<path d="M2 8h3l3 9h8l3-9h3"/><path d="M6.5 13h11"/><path d="M8.5 15.5h7"/>',
-  tank: '<path d="M2 7h20"/><path d="M12 7v4"/><rect x="5" y="11" width="14" height="8" rx="3"/><path d="M5 15h14"/>'
+  tank: '<path d="M2 7h20"/><path d="M12 7v4"/><rect x="5" y="11" width="14" height="8" rx="3"/><path d="M5 15h14"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  placed: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'
 };
 const CATS = [
-  {id: 'def', name: 'Flood defences', cc: 'var(--c-def)', items: ['wall', 'embankment', 'barrier', 'gate', 'kerb', 'deepen', 'pump'],
-   src: 'Walls, embankments, demountable defences and flood gates follow the Environment Agency’s flood defence asset types. Raised kerbs, channel deepening and pumps are other engineered works.'},
-  {id: 'nfm', name: 'Natural flood management', cc: 'var(--c-nfm)', items: ['trees'],
-   src: 'Measures from the Environment Agency’s Working with Natural Processes evidence directory.'},
-  {id: 'suds', name: 'Sustainable drainage', cc: 'var(--c-suds)', items: ['permeable', 'raingarden', 'swale', 'greenroof', 'basin', 'tank'],
-   src: 'Components from the CIRIA SuDS Manual (C753): rain soaked up, slowed or stored near where it falls.'},
-  {id: 'pfr', name: 'Property resilience', cc: 'var(--c-pfr)', items: [],
-   src: 'Measures for buildings from the CIRIA Code of practice for property flood resilience (C790).',
-   empty: 'Nothing to place here yet. Measures that keep water out of buildings or limit the damage inside are on the way.'}
+  {id: 'def', name: 'Flood defences', short: 'Defences', cc: 'var(--c-def)', items: ['wall', 'embankment', 'barrier', 'gate', 'kerb', 'deepen', 'pump'],
+   src: 'Environment Agency flood defence asset types, plus other engineered works'},
+  {id: 'nfm', name: 'Natural flood management', short: 'Natural', cc: 'var(--c-nfm)', items: ['trees'],
+   src: 'Environment Agency Working with Natural Processes evidence directory'},
+  {id: 'suds', name: 'Sustainable drainage', short: 'Drainage', cc: 'var(--c-suds)', items: ['permeable', 'raingarden', 'swale', 'greenroof', 'basin', 'tank'],
+   src: 'CIRIA SuDS Manual (C753)'},
+  {id: 'pfr', name: 'Property resilience', short: 'Property', cc: 'var(--c-pfr)', items: [],
+   src: 'CIRIA Code of practice for property flood resilience (C790)', empty: 'Measures for buildings are coming soon.'}
 ];
-const ILABEL = {wall: 'Wall', embankment: 'Embankment', barrier: 'Demountable barrier', gate: 'Flood gate', kerb: 'Raised kerb',
-  deepen: 'Deepen channel', pump: 'Pump', trees: 'Trees', permeable: 'Permeable surface', raingarden: 'Rain garden', swale: 'Swale',
-  greenroof: 'Green roofs', basin: 'Basin', tank: 'Storage tank'};
-let defCat = null;
-function renderCats(){
-  $('defCats').innerHTML = CATS.map(c => {
-    const n = MEAS.filter(m => c.items.includes(m.type)).length;
-    return `<button type="button" class="defcat" data-cat="${c.id}" style="--cc:${c.cc}" aria-pressed="${defCat === c.id}" aria-controls="defItems">
-      ${SVG(ICON['cat_' + c.id])}<span>${c.name}</span><span class="cnt">${n ? n + ' placed' : !c.items.length ? 'None yet' : c.items.length + (c.items.length === 1 ? ' option' : ' options')}</span></button>`;
-  }).join('');
+const ILABEL = {wall: 'Wall', embankment: 'Embankment', barrier: 'Barrier', gate: 'Flood gate', kerb: 'Raised kerb',
+  deepen: 'Deepen channel', pump: 'Pump', trees: 'Trees', permeable: 'Permeable', raingarden: 'Rain garden', swale: 'Swale',
+  greenroof: 'Green roofs', basin: 'Basin', tank: 'Tank'};
+const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with sloping sides.', barrier: 'Demountable boards put up before a flood.',
+  gate: 'A wall with gates in it: open until it closes at a set time, or when the water beside it reaches a set depth.',
+  kerb: 'A low raised kerb or road hump that steers shallow water.', deepen: 'Deepens the river channel inside the outline (not tidal rivers).',
+  pump: 'Pumps water from a low point to another spot, or out of the area.', trees: 'New woodland: rougher ground that slows water and soaks more in.',
+  permeable: 'Permeable paving or ground: much more rain soaks in.', raingarden: 'Planted hollows that hold and soak up water.',
+  swale: 'A shallow grassed channel that carries and soaks up water.', greenroof: 'Green roofs hold the first millimetres of rain and release the rest slowly.',
+  basin: 'A hollow that stores water during the storm.', tank: 'An underground tank: surface water drains into it until it is full.'};
+let defLevel = 'root';                       // 'root', a kind's id, or 'placed'
+const tile = (attrs, cc, icon, label, extra = '') =>
+  `<button type="button" class="deftile${attrs.includes('data-back') ? ' back' : ''}" style="--cc:${cc}" ${attrs.replace(' class-back', '')}>${SVG(icon)}<span>${label}</span>${extra}</button>`;
+function renderStrip(){
+  const c = CATS.find(x => x.id === defLevel), st = $('defStrip');
+  $('defList').hidden = defLevel !== 'placed';
+  if(defLevel === 'root'){
+    const n = MEAS.length;
+    st.innerHTML = CATS.map(k => { const m = MEAS.filter(x => k.items.includes(x.type)).length;
+        return tile(`data-cat="${k.id}" title="${k.name}: ${k.src}"`, k.cc, ICON['cat_' + k.id], k.short, m ? `<span class="badge">${m}</span>` : ''); }).join('')
+      + tile(`data-cat="placed" title="Defences placed in this area"`, 'var(--c-placed)', ICON.placed, 'Placed', n ? `<span class="badge">${n}</span>` : '');
+    return;
+  }
+  const back = tile(`data-back class-back title="Back to the kinds of defence"`, c ? c.cc : 'var(--c-placed)', ICON.back, c ? c.short : 'Placed');
+  if(defLevel === 'placed'){ st.innerHTML = back + (MEAS.length ? '' : '<p class="defempty">Nothing placed yet.</p>'); return; }
+  st.innerHTML = back + (c.items.length ? c.items.map(t => tile(`data-add="${t}" aria-pressed="${!!draft && draft.type === t}" title="${MNAMES[t]}: ${MHELP[t]}"`,
+      c.cc, ICON[t], ILABEL[t])).join('') : `<p class="defempty">${c.empty}</p>`);
 }
-function openCat(id){
-  defCat = defCat === id ? null : id;
-  if(draft) cancelDef();
-  renderCats();
-  const c = CATS.find(x => x.id === defCat);
-  $('defItems').hidden = !c;
-  if(!c) return;
-  $('defItems').style.setProperty('--cc', c.cc);
-  $('defSrc').textContent = c.src;
-  $('defGrid').setAttribute('aria-label', c.name);
-  $('defGrid').innerHTML = c.items.length ? c.items.map(t => `<button type="button" class="defitem" data-add="${t}" aria-pressed="false" title="${MNAMES[t]}">${SVG(ICON[t])}<span>${ILABEL[t]}</span></button>`).join('')
-    : `<p class="defempty">${c.empty}</p>`;
-}
-function markItem(type){ document.querySelectorAll('#defGrid [data-add]').forEach(b => b.setAttribute('aria-pressed', b.dataset.add === type)); }
-renderCats();
-$('defCats').onclick = e => { const b = e.target.closest('[data-cat]'); if(b) openCat(b.dataset.cat); };
-$('defGrid').onclick = e => { const b = e.target.closest('[data-add]'); if(!b) return;
-  if(draft && draft.type === b.dataset.add) cancelDef(); else startDef(b.dataset.add); };
+function goLevel(l){ if(draft) cancelDef(); defLevel = l; renderStrip(); const f = $('defStrip').querySelector('button'); if(f && l !== 'root') f.focus(); }
+renderStrip();
+$('defStrip').onclick = e => {
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.hasAttribute('data-back')) goLevel('root');
+  else if(b.dataset.cat) goLevel(b.dataset.cat);
+  else if(b.dataset.add){ if(draft && draft.type === b.dataset.add) cancelDef(); else startDef(b.dataset.add); }
+};
 function renderDefs(){
   $('defList').innerHTML = MEAS.map((m, k) => `<li><span><span class="swatch" style="background:${MSW[m.type]}"></span>${m.name}<br><span class="unit">${sizeText(m)}</span>
     <br><label class="unit">Cost <input class="num" type="number" min="0" step="1000" data-cost="${k}" value="${m.cost ?? ''}" placeholder="optional" style="width:110px;padding:3px 6px"></label></span>
@@ -1631,8 +1626,7 @@ function renderDefs(){
   $('defList').querySelectorAll('[data-cost]').forEach(i => i.onchange = () => { MEAS[+i.dataset.cost].cost = i.value === '' ? null : +i.value; saveDefs(); });
   if(window.V3 && V3.scene) V3.drawMeasures(MEAS, draft);
   const n = MEAS.length; $('useDefWrap').hidden = !n; $('useDefLbl').textContent = `Include my defences (${n})`;
-  $('defBtn').textContent = n ? `Defences (${n})` : 'Defences';
-  $('defPlacedSum').textContent = `Placed (${n})`; renderCats(); markItem(draft ? draft.type : null);
+  renderStrip();
 }
 async function saveDefs(){
   renderDefs();
@@ -1648,15 +1642,8 @@ function startDef(type){
   const defaults = {wall:{height:1.0}, barrier:{height:0.8}, embankment:{height:1.5, width:10}, basin:{depth:1.5, bund:0},
     kerb:{height:0.2}, deepen:{depth:0.5}, permeable:{}, raingarden:{depth:0.2}, swale:{width:4, depth:0.3}, trees:{}, greenroof:{retention:15},
     tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}};
-  const HELP = {permeable:'Permeable paving or ground: much more rain soaks in (roads and paving included).',
-    raingarden:'Planted hollows that hold and soak up water.', swale:'A shallow grassed channel that carries and soaks up water.',
-    trees:'New woodland: rougher ground that slows water and soaks more in.', greenroof:'Draw round the buildings to give green roofs: they hold the first millimetres of rain and release the rest slowly.',
-    kerb:'A low raised kerb or road hump that steers shallow water.', deepen:'Deepens the river channel inside the outline (not tidal rivers).',
-    tank:'An underground tank: surface water drains into it at up to the inflow rate until it is full, then backs up. Click once where its inlet goes.',
-    pump:'Pumps water from a low point. Click the intake, then where it discharges (or press Enter after the intake to pump it out of the area).',
-    gate:'A wall with gates in it: open until it closes at a set time, or when the water beside it reaches a set depth.'};
   draft = {type, name: MNAMES[type] + ' ' + (MEAS.filter(m => m.type === type).length + 1), pts: [], ...defaults[type]};
-  markItem(type);
+  renderStrip();
   const f = (k, lbl, mn, mx, st) => `<label>${lbl}<input class="num" type="number" data-p="${k}" value="${draft[k]}" min="${mn}" max="${mx}" step="${st}"></label>`;
   $('defParams').innerHTML = ({
     basin: f('depth', 'Depth (m)', 0.2, 5, 0.1) + f('bund', 'Bund height (m)', 0, 3, 0.1),
@@ -1671,7 +1658,10 @@ function startDef(type){
   })[type] ?? f('height', 'Height above ground (m)', 0.2, 6, 0.1);
   $('defParams').querySelectorAll('[data-p]').forEach(i => { if(i.tagName === 'SELECT') i.value = draft[i.dataset.p];
     i.oninput = () => { draft[i.dataset.p] = i.tagName === 'SELECT' ? i.value : +i.value; }; });
-  $('defHint').textContent = (HELP[type] ? HELP[type] + ' ' : '') + `Click on the ground to place the ${AREAT.has(type) ? 'corners of the area' : 'line, point by point'}. Double-click or press Enter to finish, Backspace to undo, Esc to cancel.` + (['wall','barrier','embankment','kerb'].includes(type) ? ' Lines should end on higher ground or another defence, or water goes round them.' : '');
+  const how = type === 'tank' ? 'Click where its inlet goes.' : type === 'pump' ? 'Click the intake, then where it discharges (or Enter to pump out of the area).'
+    : type === 'greenroof' ? 'Click round the buildings.' : AREAT.has(type) ? 'Click the corners of the area.'
+    : 'Click along the line' + (['wall', 'barrier', 'embankment', 'kerb', 'gate'].includes(type) ? ', ending on high ground or another defence.' : '.');
+  $('defHint').textContent = how + (['tank'].includes(type) ? ' Esc to cancel.' : ' Enter to finish, Backspace to undo, Esc to cancel.');
   V3.setPicker((p) => {
     if(!draft) return;
     if(p) { draft.pts.push(p); V3.drawMeasures(MEAS, draft);
@@ -1684,11 +1674,10 @@ function finishDef(){
   const ok = draft.pts.length >= (AREAT.has(draft.type) ? 3 : (['tank', 'pump'].includes(draft.type) ? 1 : 2));
   if(ok) { draft.pts = draft.pts.filter((p, k, a) => !k || Math.hypot(p[0] - a[k-1][0], p[1] - a[k-1][1]) > 0.5); MEAS.push(draft); }
   draft = null; V3.setPicker(null); $('defParams').innerHTML = ''; $('defHint').textContent = ok ? '' : 'Not enough points: nothing was added.';
-  markItem(null); if(ok) $('defPlaced').open = true;
+  renderStrip();
   saveDefs();
 }
 function cancelDef(){ draft = null; V3.setPicker(null); $('defParams').innerHTML = ''; $('defHint').textContent = ''; renderDefs(); }
-$('defBtn').onclick = () => { const open = $('defPanel').hidden; $('defPanel').hidden = !open; $('defBtn').setAttribute('aria-expanded', open); if(!open) cancelDef(); };
 addEventListener('keydown', e => {
   if(!draft) return;
   if(e.key === 'Enter') { e.preventDefault(); finishDef(); }
