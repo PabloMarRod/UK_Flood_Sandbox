@@ -9,8 +9,11 @@ window.V3 = (() => {
   let heights, inside, NX, NY, H, W, D, cellBed, active = false, el3d;
 
   const dec = (b64, T) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new T(u.buffer); };
-  const DEPTH = [[0.02, [198, 232, 240]], [0.1, [140, 205, 228]], [0.3, [66, 160, 206]], [0.6, [24, 108, 170]], [1.0, [12, 68, 128]], [1.8, [8, 36, 78]]];
+  // depth colours for the lit 3D surface: the map's palest tone renders as white here, so shallow water starts bluer
+  const DEPTH = [[0.02, [120, 185, 228]], [0.1, [96, 172, 222]], [0.3, [66, 160, 206]], [0.6, [24, 108, 170]], [1.0, [12, 68, 128]], [1.8, [8, 36, 78]]];
   const SPEED = [[0.05, [250, 232, 200]], [0.5, [240, 190, 110]], [1, [214, 130, 50]], [2, [160, 70, 30]], [3, [90, 30, 20]]];
+  // shallow water fades out: nearly see-through at 2 cm, full opacity from 10 cm (thin rain sheets stay faint)
+  const waterAlpha = d => 0.25 + 0.65 * Math.min(1, Math.max(0, (d - 0.02) / 0.08));
   function ramp(stops, v, out, o) {
     let c = stops[stops.length - 1][1];
     for (let i = 0; i < stops.length - 1; i++) {
@@ -158,9 +161,9 @@ window.V3 = (() => {
     // water surface (geometry reused per frame)
     waterGeo = new THREE.BufferGeometry();
     waterGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
-    waterGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+    waterGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nv * 4), 4));   // RGBA: alpha by depth
     // matte water: a shiny surface reflected the sun towards some view angles and washed thin water out
-    water = new THREE.Mesh(waterGeo, new THREE.MeshLambertMaterial({vertexColors: true, transparent: true, opacity: 0.9,
+    water = new THREE.Mesh(waterGeo, new THREE.MeshLambertMaterial({vertexColors: true, transparent: true, opacity: 1,
                                                                     emissive: 0x0b2236, side: THREE.DoubleSide, depthWrite: false}));
     water.renderOrder = 2; root.add(water);
     placeCamera(); if (R3) setResult(R3);
@@ -398,7 +401,7 @@ window.V3 = (() => {
       const i = k % w, j = (k / w) | 0, d = cnt[k] ? dsum[k] / cnt[k] : 0, t = Math.min(1, Math.abs(d) / 0.5);
       pos[k * 3] = i * H; pos[k * 3 + 2] = j * H; pos[k * 3 + 1] = heights[k] + (cnt[k] ? 0.15 : -1);
       const c = d < 0 ? [0.85 - 0.6 * t, 0.92 - 0.25 * t, 0.85 - 0.55 * t] : [0.95 - 0.1 * t, 0.85 - 0.6 * t, 0.8 - 0.6 * t];
-      col[k * 3] = c[0]; col[k * 3 + 1] = c[1]; col[k * 3 + 2] = c[2];
+      col[k * 4] = c[0]; col[k * 4 + 1] = c[1]; col[k * 4 + 2] = c[2]; col[k * 4 + 3] = 0.9;
     }
     waterGeo.setIndex(idx); waterGeo.attributes.position.needsUpdate = true; waterGeo.attributes.color.needsUpdate = true; waterGeo.computeVertexNormals();
   }
@@ -438,7 +441,9 @@ window.V3 = (() => {
       const i = k % w, j = (k / w) | 0, n = cnt[k];
       pos[k * 3] = i * H; pos[k * 3 + 2] = j * H;
       pos[k * 3 + 1] = n ? Math.max(sum[k] / n, heights[k] + 0.05) : heights[k] - 1;   // never level with the ground
-      if (colourBy) ramp(SPEED, n ? csum[k] / n : 0, col, k * 3); else ramp(DEPTH, n ? dsum[k] / n : 0, col, k * 3);
+      const dv = n ? dsum[k] / n : 0;
+      if (colourBy) ramp(SPEED, n ? csum[k] / n : 0, col, k * 4); else ramp(DEPTH, dv, col, k * 4);
+      col[k * 4 + 3] = waterAlpha(dv);
     }
     waterGeo.setIndex(idx); waterGeo.attributes.position.needsUpdate = true; waterGeo.attributes.color.needsUpdate = true;
     waterGeo.computeVertexNormals();
@@ -471,7 +476,7 @@ window.V3 = (() => {
     for (let k = 0; k < nv; k++) {
       const i = k % w, j = (k / w) | 0, p = palette[best[k]] || [1, 1, 1];
       pos[k * 3] = i * H; pos[k * 3 + 2] = j * H; pos[k * 3 + 1] = heights[k] + (best[k] ? 0.15 : -1);
-      col[k * 3] = p[0]; col[k * 3 + 1] = p[1]; col[k * 3 + 2] = p[2];
+      col[k * 4] = p[0]; col[k * 4 + 1] = p[1]; col[k * 4 + 2] = p[2]; col[k * 4 + 3] = 0.9;
     }
     waterGeo.setIndex(idx); waterGeo.attributes.position.needsUpdate = true; waterGeo.attributes.color.needsUpdate = true; waterGeo.computeVertexNormals();
   }

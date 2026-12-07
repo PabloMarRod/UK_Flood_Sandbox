@@ -69,3 +69,13 @@ def test_placement_puts_grid_points_where_pyproj_does():
         up = M[:3, 2]
         horiz = (got[:3] - want) - np.dot(got[:3] - want, up) * up      # curvature shows up as height only
         assert np.linalg.norm(horiz) < 0.05
+
+
+def test_shallow_water_is_bluer_and_fades():
+    sc, hts = _scene()
+    md = np.zeros((sc["NY"], sc["NX"])); md[2:4, 2:4] = 0.02; md[6:9, 8:11] = 0.6
+    w = export3d._water(sc, (0.0, 0.0, 0.0), hts.astype(float), md)
+    c = np.asarray(w.visual.vertex_colors)
+    shallow, deep = c[c[:, 3].argmin()], c[c[:, 3].argmax()]
+    assert shallow[3] < 100 and deep[3] >= 225                         # 0.25 vs 0.9 opacity
+    assert shallow[2] - shallow[0] > 80                                # blue, not near-white

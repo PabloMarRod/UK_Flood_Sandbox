@@ -18,8 +18,13 @@ from pathlib import Path
 import numpy as np
 
 GRIDS = {"odn": "uk_os_OSGM15_GB.tif", "belfast": "uk_os_OSGM15_Belfast.tif"}
-DEPTH = [(0.02, (198, 232, 240)), (0.1, (140, 205, 228)), (0.3, (66, 160, 206)), (0.6, (24, 108, 170)),
-         (1.0, (12, 68, 128)), (1.8, (8, 36, 78))]                 # as the 3D view
+DEPTH = [(0.02, (120, 185, 228)), (0.1, (96, 172, 222)), (0.3, (66, 160, 206)), (0.6, (24, 108, 170)),
+         (1.0, (12, 68, 128)), (1.8, (8, 36, 78))]                 # as the 3D view (bluer than the map when lit)
+
+
+def _alpha(d):
+    """Shallow water fades out, as in the 3D view: 0.25 at 2 cm, 0.9 from 10 cm."""
+    return 0.25 + 0.65 * np.clip((d - 0.02) / 0.08, 0, 1)
 
 
 def _ramp(v):
@@ -131,14 +136,15 @@ def _water(sc, off, hts, md):
     jj, ii = np.mgrid[0:NY + 1, 0:NX + 1]
     v = np.c_[(ii * H).ravel() - off[0], lvl.ravel() - off[2], (jj * H).ravel() - off[1]]
     j, i = np.nonzero(wet); a = j * (NX + 1) + i; b, c = a + 1, a + NX + 1
-    col = np.c_[_ramp((dsum / n).ravel()), np.full(v.shape[0], 255)].astype(np.uint8)
+    dv = (dsum / n).ravel()
+    col = np.c_[_ramp(dv), 255 * _alpha(dv)].round().astype(np.uint8)
     m = trimesh.Trimesh(v, np.r_[np.c_[a, c, b], np.c_[b, c, c + 1]], vertex_colors=col, process=False)
     m.remove_unreferenced_vertices()
     return m
 
 
 def _finish_glb(data, extras, water_mesh_name="water"):
-    """Every material double-sided (footprint rings come in either winding); water semi-transparent; extras."""
+    """Every material double-sided (footprint rings come in either winding); water blended (alpha by depth); extras."""
     magic, ver, _ = struct.unpack_from("<III", data, 0)
     jlen, jtype = struct.unpack_from("<II", data, 12)
     js = json.loads(data[20:20 + jlen]); rest = data[20 + jlen:]
@@ -154,7 +160,7 @@ def _finish_glb(data, extras, water_mesh_name="water"):
             for p in mesh["primitives"]:
                 if "material" in p:
                     mat = js["materials"][p["material"]]; mat["alphaMode"] = "BLEND"
-                    pbr = mat.setdefault("pbrMetallicRoughness", {}); pbr["baseColorFactor"] = [1, 1, 1, 0.85]
+                    pbr = mat.setdefault("pbrMetallicRoughness", {}); pbr["baseColorFactor"] = [1, 1, 1, 1]   # alpha comes from the vertex colours
     js.setdefault("asset", {})["extras"] = extras
     jb = json.dumps(js, separators=(",", ":")).encode(); jb += b" " * (-len(jb) % 4)
     total = 12 + 8 + len(jb) + len(rest)
