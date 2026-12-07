@@ -10,6 +10,8 @@ SOFTWARE
 - OpenSWMM 6 engine (openswmm, HydroCouple; Caleb Buahin): Apache-2.0 .................................. checked
 - Leaflet (map viewer): BSD-2-Clause ..................................................................... to confirm
 - three.js (3D view): MIT ................................................................................ to confirm
+- OpenGeoWorld (https://github.com/perezjoan/opengeoworld), Joan Perez / Urban Geo Analytics: MIT. roofs.py
+  adapts its roof geometry (apps/web/src/roofs.js); export3d.py follows the layout of its 3D Tiles export. ...... checked
 - Public Sans typeface (loaded from Google Fonts): SIL Open Font License 1.1 ............................. to confirm
 - Python packages listed in requirements.txt: each under its own licence (see the package metadata).
 
@@ -24,6 +26,8 @@ DATA DOWNLOADED BY THE APP (not redistributed in this repository unless noted)
   level API (the API needs each user's own free key and has its own terms of use). ................. to confirm
 - Scottish Remote Sensing Portal LiDAR (Scottish Government); SEPA time series. .......................... to confirm
 - Northern Ireland: OSNI Open Data 10 m DTM; DfI River Basin LiDAR (OpenDataNI). ......................... to confirm
+- Ordnance Survey OSGM15 geoid grids (uk_os_OSGM15_GB.tif, uk_os_OSGM15_Belfast.tif from cdn.proj.org), used by
+  the 3D export to place models on the globe. ............................................................ to confirm
 - National River Flow Archive (UKCEH): daily flows, used for Welsh level-flow relations. ................. to confirm
 - JRC global flood depth-damage functions database (Huizinga, de Moel and Szewczyk 2017,
   doi:10.2760/16510): curve values and UK maximum damage values are included in core.py. ............... to confirm

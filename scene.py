@@ -4,6 +4,11 @@ defences and river points. Built once per area (cache/scene.json).
 Building heights: surface model minus ground (median over the footprint) where a surface model exists
 (England: EA LIDAR last-return DSM; Wales: Welsh LiDAR DSM; Scotland: Scottish LiDAR DSM), otherwise
 OpenStreetMap height or levels, otherwise 7 m.
+
+Roofs: where the surface model covers a building, the roof shape (flat, gabled either way, hipped, skillion), eaves
+height and rise are fitted to it (roofs.fit); long buildings may also slope along their length (terraces on hills,
+which a single base height can't follow). Elsewhere a roof:shape tag in OpenStreetMap gives a pitched roof with
+the tagged roof:height, or a plausible pitch; untagged buildings stay flat.
 """
 import base64, io, json, math, time
 from pathlib import Path
@@ -179,8 +184,11 @@ def build_scene(A, status=lambda m: None):
     ifc_polys = [p_ for p_, t_ in zip(_p, _t) if t_.get("building") == "ifc"]
     # ---- buildings with heights
     dsm = _surface_model(A, dtm.shape, int(round(left)), int(round(top)), status)
-    status("Measuring building heights")
-    out_b, measured = [], 0
+    status("Measuring building heights and roofs")
+    import roofs
+    from scipy import ndimage
+    from shapely.geometry.polygon import orient
+    out_b, measured, pitched = [], 0, {"lidar": 0, "osm": 0, "sloping": 0}
     for poly, tg in bld:
         if poly.is_empty or not poly.intersects(outline): continue
         poly = poly.intersection(outline)
@@ -193,20 +201,48 @@ def build_scene(A, status=lambda m: None):
             msk = features.rasterize([(part, 1)], out_shape=(r1 - r0, c1 - c0), transform=from_origin(left + c0, top - r0, 1, 1)).astype(bool)
             gz = dtm[r0:r1, c0:c1][msk]; sz = dsm[r0:r1, c0:c1][msk]
             base = float(np.nanpercentile(gz, 10)) if np.isfinite(gz).any() else float(np.nanmedian(heights))
-            hgt = None
+            hgt, hsrc = None, None
             ok = np.isfinite(gz) & np.isfinite(sz)
             if ok.sum() >= 4:
                 hgt = float(np.median(sz[ok] - gz[ok]))
                 if hgt < 2.0: hgt = None
-                else: measured += 1
+                else: measured += 1; hsrc = "lidar"
             if hgt is None:
-                try: hgt = float(str(tg.get("height", "")).replace("m", "").strip())
+                try: hgt = float(str(tg.get("height", "")).replace("m", "").strip()); hsrc = "osm_height"
                 except ValueError:
-                    try: hgt = float(tg.get("building:levels")) * 3.0 + 1.0
+                    try: hgt = float(tg.get("building:levels")) * 3.0 + 1.0; hsrc = "osm_levels"
                     except (TypeError, ValueError): hgt = 7.0
             hgt = float(np.clip(hgt, 2.5, 250))
-            ring = [[round(x - X0, 1), round(Y1 - y, 1)] for x, y in part.simplify(0.3).exterior.coords[:-1]]
-            if len(ring) >= 3: out_b.append(dict(p=ring, b=round(base, 2), h=round(hgt, 1)))
+            simple = orient(part.simplify(0.3), 1.0)                        # counter-clockwise in BNG
+            outer = [(x - X0, y - Y1) for x, y in simple.exterior.coords[:-1]]
+            ring = [[round(e, 1), round(-n, 1)] for e, n in outer]
+            if len(ring) < 3: continue
+            b_ = dict(p=ring, b=round(base, 2), h=round(hgt, 1))
+            # ---- roof: fitted to the surface model, or from OpenStreetMap tags
+            tag, eaves, roof, rsrc = tg.get("roof:shape"), None, None, None
+            try:
+                if hsrc == "lidar" and not simple.interiors:
+                    inner = ndimage.binary_erosion(msk) & np.isfinite(dsm[r0:r1, c0:c1])   # away from mixed edge pixels
+                    rr_, cc_ = np.nonzero(inner)
+                    if len(rr_) >= 8:
+                        pts = np.c_[left + c0 + cc_ + 0.5 - X0, top - r0 - rr_ - 0.5 - Y1]
+                        got = roofs.fit(outer, pts, dsm[r0:r1, c0:c1][inner] - base, tag)
+                        if got and (got[1].kind != "flat" or got[1].tilt): eaves, roof = got; rsrc = "lidar"
+                elif hsrc != "lidar" and tag and tag.lower() != "flat" and not simple.interiors:
+                    box = roofs.oriented_box(outer)
+                    if box:
+                        rise = roofs.tag_rise(tg, box["W"])
+                        roof = roofs.make_roof(outer, tag.lower(), rise)
+                        if roof.kind != "flat":
+                            eaves = hgt - roof.rise if hsrc == "osm_height" else hgt; rsrc = "osm"
+                        else: roof = None
+            except Exception:
+                roof = None                                                 # odd footprints keep a flat roof
+            if roof is not None and eaves is not None and eaves >= 2.0:
+                b_.update(h=round(float(eaves), 1), rs=rsrc, **roofs.to_scene(roof, outer, eaves, X0, Y1))
+                if roof.kind != "flat": pitched[rsrc] += 1
+                if roof.tilt: pitched["sloping"] += 1
+            out_b.append(b_)
 
     # ---- trees: canopy from the surface model (outside buildings and water), or mapped woodland as a fallback
     status("Finding trees")
@@ -288,8 +324,8 @@ def build_scene(A, status=lambda m: None):
     scene = dict(H=H, NX=NX, NY=NY, X0=X0, Y1=Y1, heights=_b64(heights.astype(np.float32)), ifc=ifc_out,
                  keep=_b64(keep.astype(np.uint8)), inside=_b64(inside.astype(np.uint8)),
                  ground=ground, ground_res=r, ground_size=[tw, th], buildings=out_b, defences=defs,
-                 inflows=inflows, exits=exits, measured_buildings=measured, total_buildings=len(out_b),
-                 trees=trees, tree_source=tree_source, version=3,
+                 inflows=inflows, exits=exits, measured_buildings=measured, total_buildings=len(out_b), pitched_roofs=pitched,
+                 trees=trees, tree_source=tree_source, version=4,
                  zmin=float(np.nanmin(heights)), zmax=float(np.nanmax(heights)),
                  outline=[loc(x, y) for x, y in A["poly_bng"]])
     (d / "cache" / "scene.json").write_text(json.dumps(scene))

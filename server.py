@@ -390,8 +390,8 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._send(404, {"error": str(e)})
             f = Path(A["dir"]) / "cache" / "scene.json"
-            if f.exists() and b'"version": 3' not in f.read_bytes()[-400:]:
-                f.unlink()                       # older scenes (before trees; unclipped defences) are rebuilt once
+            if f.exists() and b'"version": 4' not in f.read_bytes()[-400:]:
+                f.unlink()                       # older scenes (before roofs, trees; unclipped defences) are rebuilt once
             if not f.exists():
                 with SCENE_LOCK:
                     if not f.exists(): scene.build_scene(A)
@@ -528,14 +528,15 @@ class Handler(BaseHTTPRequestHandler):
                 user[cid] = dict(shape=shp, width=w, height=h if shp == "box" else w)
             A["culverts_user"] = user; areas.save(A)
             return self._send(200, {"culverts": culvert_rows(A)})
-        if p.startswith("/api/export/"):           # /api/export/<run>/gis  or  /api/export/<run>/report
-            import export
+        if p.startswith("/api/export/"):           # /api/export/<run>/gis, /report or /model3d
+            import export, export3d
             parts = p.split("/"); rid, kind = parts[3], parts[4]
             run = RUNS / rid
             if "/" in rid or ".." in rid or not (run / "result.json").exists():
                 return self._send(404, {"error": "run not found (results from before this version cannot be exported; rerun it)"})
             try:
                 if kind == "gis": out = export.gis(run, body.get("epsg", 27700))
+                elif kind == "model3d": out = export3d.model(run)
                 else: out = export.report(run, body.get("description", ""), body.get("snapshot"), body.get("ref"), float(body.get("factor", 1) or 1))
             except ValueError as ex:
                 return self._send(400, {"error": str(ex)})

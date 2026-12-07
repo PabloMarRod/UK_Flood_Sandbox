@@ -3,7 +3,7 @@ numpy
 h5py
 rasterio
 pyproj
-shapely
+shapely>=2.1
 Pillow
 scipy
 requests

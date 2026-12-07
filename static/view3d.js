@@ -1,6 +1,7 @@
 /* UK Flood Sandbox: 3D isometric view of the selected area (three.js r128).
    Terrain = the model's own corner heights; ground = land-cover texture; buildings = footprints with measured
-   heights; water = a lit surface at bed + depth for every wet model cell, updated per frame. */
+   heights and, where fitted or tagged, pitched roofs (faces from roofs.py, which adapts OpenGeoWorld's roofs.js);
+   water = a lit surface at bed + depth for every wet model cell, updated per frame. */
 window.V3 = (() => {
   let renderer, scene, camera, root, terrain, water, waterGeo, markers, S3 = null, R3 = null;
   let mGroup = null, picker = null, raycaster = null, diffOn = null;
@@ -177,6 +178,19 @@ window.V3 = (() => {
       const t = 0.92 + 0.16 * rnd(), warm = rnd() < 0.45;            // gentle variety: stone, brick-ish, grey
       const wall = warm ? [0.80 * t, 0.70 * t, 0.62 * t] : [0.84 * t, 0.83 * t, 0.80 * t];
       const roof = rnd() < 0.5 ? [0.46 * t, 0.47 * t, 0.50 * t] : [0.58 * t, 0.49 * t, 0.44 * t];
+      if (b.rf) {                                                     // pitched roof (roofs.py): walls up to the roof line
+        const wt = b.wt, m = wt.length;
+        for (let k = 0; k < m; k++) {
+          const [x1, z1, h1] = wt[k], [x2, z2, h2] = wt[(k + 1) % m];
+          bp.push(x1, base, z1, x2, base, z2, x2, top + h2, z2, x1, base, z1, x2, top + h2, z2, x1, top + h1, z1);
+          for (let q = 0; q < 6; q++) bc.push(...wall);
+        }
+        for (const face of b.rf) {                                    // each face is planar: triangulate in plan
+          const t2 = THREE.ShapeUtils.triangulateShape(face.map(([x, z]) => new THREE.Vector2(x, z)), []);
+          for (const [a, b2, c] of t2) for (const q of [a, c, b2]) { bp.push(face[q][0], top + face[q][2], face[q][1]); bc.push(...roof); }
+        }
+        continue;
+      }
       for (let k = 0; k < n; k++) {
         const [x1, z1] = ring[k], [x2, z2] = ring[(k + 1) % n];
         bp.push(x1, base, z1, x2, base, z2, x2, top, z2, x1, base, z1, x2, top, z2, x1, top, z1);

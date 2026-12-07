@@ -747,6 +747,7 @@ label.chk.big{font-size:14px;color:var(--ink)}
       </datalist>
       <button type="button" class="ghost" id="gisRes">GIS data (zip)</button>
       </span>
+      <button type="button" class="ghost" id="model3dRes" title="Terrain, buildings with roofs and the deepest water as glTF (GLB), with a 3D Tiles tileset for Cesium, QGIS 3D or ArcGIS">3D model (zip)</button>
       <button type="button" class="primary" id="replay">Replay on the map</button>
     </div>
   </div>
@@ -863,7 +864,7 @@ async function loadScene(id){
     if(!AREA || AREA.id !== id) return;
     if(!V3._init){ V3.init($('view3d')); V3._init = true; }
     V3.build(sc); V3.setExaggeration(+$('exag').value); sceneFor = id; loadDefs(id);
-    $('v3note').textContent = `${sc.total_buildings} buildings (${sc.measured_buildings} with measured heights), ${(sc.trees||[]).length.toLocaleString()} trees from ${sc.tree_source || 'the surface model'}`;
+    $('v3note').textContent = `${sc.total_buildings} buildings (${sc.measured_buildings} with measured heights, ${sc.pitched_roofs ? sc.pitched_roofs.lidar + sc.pitched_roofs.osm : 0} pitched roofs), ${(sc.trees||[]).length.toLocaleString()} trees from ${sc.tree_source || 'the surface model'}`;
     if(R && R.area === id) V3.setResult(R);
     setView('3d');
   } catch(e){ $('v3note').textContent = 'The 3D scene could not be built for this area; the map view still works.'; setView('map'); }
@@ -1787,16 +1788,19 @@ async function makeVideo(){
 $('videoBtn').onclick = makeVideo;
 async function exportRun(kind){
   if(!R || !R.run) return;
-  const btn = $(kind === 'gis' ? 'gisRes' : 'reportRes'), label = btn.textContent;
-  btn.disabled = true; btn.textContent = kind === 'gis' ? 'Preparing GIS data…' : 'Writing the report…';
+  const NAMES = {gis: ['gisRes', 'Preparing GIS data…', 'The GIS export'], report: ['reportRes', 'Writing the report…', 'The report'],
+                 model3d: ['model3dRes', 'Building the 3D model…', 'The 3D model']};
+  const [bid, busy, what] = NAMES[kind];
+  const btn = $(bid), label = btn.textContent;
+  btn.disabled = true; btn.textContent = busy;
   try {
-    const body = kind === 'gis' ? {epsg: $('gisEpsg').value.trim() || '27700'} : {description: describe(R.params), factor: DMG_FACTOR, ref: CMP && CMP.run ? CMP.run : null,
+    const body = kind === 'model3d' ? {} : kind === 'gis' ? {epsg: $('gisEpsg').value.trim() || '27700'} : {description: describe(R.params), factor: DMG_FACTOR, ref: CMP && CMP.run ? CMP.run : null,
                                        snapshot: (window.V3 && V3.scene) ? V3.snapshot() : null};
     const r = await fetch(`/api/export/${R.run}/${kind}`, {method:'POST', body: JSON.stringify(body)}).then(x => x.json());
     if(!r.ok) throw new Error(r.error || 'failed');
     const a = document.createElement('a'); a.href = r.file; a.download = `${R.run}-${r.file.split('name=')[1]}`; document.body.appendChild(a); a.click(); a.remove();
     $('resStatus').textContent = `Saved as ${r.path} (${(r.size / 1e6).toFixed(1)} MB).`;
-  } catch(e){ $('resStatus').textContent = (kind === 'gis' ? 'The GIS export' : 'The report') + ' could not be made: ' + e.message; }
+  } catch(e){ $('resStatus').textContent = what + ' could not be made: ' + e.message; }
   btn.disabled = false; btn.textContent = label;
 }
 $('reportRes').onclick = () => exportRun('report');
@@ -1805,6 +1809,7 @@ document.querySelectorAll('[data-rtab]').forEach(t => t.onclick = () => {
   document.querySelectorAll('[data-rpanel]').forEach(p => p.hidden = p.dataset.rpanel !== t.dataset.rtab);
 });
 $('gisRes').onclick = () => exportRun('gis');
+$('model3dRes').onclick = () => exportRun('model3d');
 $('eaGo').onclick = compareEA;
 $('dmgFactor').oninput = e => { DMG_FACTOR = +e.target.value || 1; if(R) showResults(R); };
 $('videoRes').onclick = () => { $('dlgRes').close(); makeVideo(); };
