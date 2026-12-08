@@ -1530,10 +1530,11 @@ const MNAMES = {wall:'Flood wall', embankment:'Embankment', barrier:'Demountable
   deepen:'Channel deepening', permeable:'Permeable surface', raingarden:'Rain garden', swale:'Swale', trees:'Tree planting', greenroof:'Green roofs',
   tank:'Storage tank', pump:'Pump', gate:'Flood gate', leaky:'Leaky barrier', debris:'Woody debris dam', reconnect:'Floodplain reconnection', hedge:'Hedge or buffer strip', soil:'Soil management',
   blueroof:'Blue roofs', butts:'Water butts', pond:'Retention pond or wetland', trench:'Infiltration trench',
-  resist:'Flood doors and guards', recover:'Resilient repairs', pfrbld:'Property resilience for one building'};
+  resist:'Flood doors and guards', recover:'Resilient repairs', pfrbld:'Property resilience for one building',
+  culvup:'Culvert upsizing', daylight:'De-culverting'};
 const MSW = {wall:'#c8742a', barrier:'#e0b040', embankment:'#8a7a4a', basin:'#41606e', kerb:'#8d8d8d', deepen:'#2f6f9a',
   permeable:'#d4a83a', raingarden:'#3f9a4a', swale:'#2f9f9a', trees:'#2f6f2f', greenroof:'#7fc04a',
-  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426', reconnect:'#c99a4b', hedge:'#3f6b2a', soil:'#8a6a3a', blueroof:'#4a7fc0', butts:'#5a6f8a', pond:'#2c7fa8', trench:'#8c8c6a', resist:'#6c4a7e', recover:'#9a7ab0', pfrbld:'#6c4a7e'};
+  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426', reconnect:'#c99a4b', hedge:'#3f6b2a', soil:'#8a6a3a', blueroof:'#4a7fc0', butts:'#5a6f8a', pond:'#2c7fa8', trench:'#8c8c6a', resist:'#6c4a7e', recover:'#9a7ab0', pfrbld:'#6c4a7e', culvup:'#3d5a80', daylight:'#2f9fb0'};
 const AREAT = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond', 'resist', 'recover', 'pfrbld']);
 const toBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, z]) => [g.X0 + x, g.Y1 - z])}; };
 const fromBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, y]) => [x - g.X0, g.Y1 - y])}; };
@@ -1548,6 +1549,7 @@ function sizeText(m){
       m.window_guard ? `window guards to ${m.window_guard} m` : '', m.airbrick_covers ? 'airbrick covers' : '', m.wall_sealant ? 'wall sealant' : '',
       m.pump_lps ? `sump pump ${m.pump_lps} L/s` : '', m.nrv ? 'non-return valves' : '',
       Object.keys(m.door_fits || {}).length ? `${Object.keys(m.door_fits).length} door${Object.keys(m.door_fits).length > 1 ? 's' : ''} fitted on their own` : ''].filter(Boolean).join(', ') || 'nothing fitted'; },
+    culvup: () => `nearest culvert made ${m.shape} ${m.width}${m.shape === 'box' ? ` × ${m.height}` : ''} m`, daylight: () => `nearest culvert opened, ${m.width} m wide`,
     resist: () => `buildings in ${a()}, keep water out to ${m.height} m`, recover: () => `buildings in ${a()}, ${m.reduction}% less damage once water is in`,
     pond: () => `${a()}, ${m.kind}, stores ${m.depth} m above its water`, trench: () => `${l()}, ${m.width} m wide, ${m.depth} m deep`, greenroof: () => `buildings in ${a()}, holds ${m.retention} mm`, swale: () => `${l()}, ${m.width} m wide, ${m.depth} m deep`,
     kerb: () => `${l()}, ${m.height} m high`, embankment: () => `${l()}, ${m.height} m high, ${m.width} m wide`,
@@ -1594,11 +1596,13 @@ const ICON = {
   pfrbld: '<path d="M4 20V10l8-6 8 6v10z"/><circle cx="12" cy="14" r="3.2"/><path d="M14.3 16.3L17 19"/>',
   resist: '<path d="M4 20V10l8-6 8 6v10z"/><path d="M10 20v-5h4v5"/><path d="M8.5 16h7" stroke-width="2.4"/>',
   recover: '<path d="M4 20V10l8-6 8 6v10z"/><path d="M8.5 14.5l2.5 2.5 4.5-5"/>',
+  culvup: '<path d="M2 19h20"/><path d="M4 19v-8h16v8"/><ellipse cx="11" cy="15" rx="4" ry="2.6"/><path d="M16.5 7.5l3-3M20 7.5V4h-3.5"/>',
+  daylight: '<path d="M2 11h5l2 6h6l2-6h5"/><path d="M9.5 14h5"/><circle cx="12" cy="5.5" r="1.8"/><path d="M12 1.8v.9M15.8 5.5h-.9M8.2 5.5h.9"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   placed: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'
 };
 const CATS = [
-  {id: 'def', name: 'Flood defences', short: 'Defences', cc: 'var(--c-def)', items: ['wall', 'embankment', 'barrier', 'gate', 'kerb', 'deepen', 'pump'],
+  {id: 'def', name: 'Flood defences', short: 'Defences', cc: 'var(--c-def)', items: ['wall', 'embankment', 'barrier', 'gate', 'kerb', 'deepen', 'pump', 'culvup', 'daylight'],
    src: 'Environment Agency flood defence asset types, plus other engineered works'},
   {id: 'nfm', name: 'Natural flood management', short: 'Natural', cc: 'var(--c-nfm)', items: ['trees', 'hedge', 'soil', 'leaky', 'debris', 'reconnect'],
    src: 'Environment Agency Working with Natural Processes evidence directory'},
@@ -1610,7 +1614,7 @@ const CATS = [
 const ILABEL = {wall: 'Wall', embankment: 'Embankment', barrier: 'Barrier', gate: 'Flood gate', kerb: 'Raised kerb',
   deepen: 'Deepen channel', pump: 'Pump', trees: 'Trees', permeable: 'Permeable', raingarden: 'Rain garden', swale: 'Swale',
   greenroof: 'Green roofs', basin: 'Basin', tank: 'Tank', leaky: 'Leaky barrier', debris: 'Debris dam', reconnect: 'Reconnect floodplain', hedge: 'Hedge or strip', soil: 'Soil care',
-  blueroof: 'Blue roofs', butts: 'Water butts', pond: 'Pond or wetland', trench: 'Trench', resist: 'Doors and guards', recover: 'Resilient repairs', pfrbld: 'This building'};
+  blueroof: 'Blue roofs', butts: 'Water butts', pond: 'Pond or wetland', trench: 'Trench', resist: 'Doors and guards', recover: 'Resilient repairs', pfrbld: 'This building', culvup: 'Upsize culvert', daylight: 'De-culvert'};
 const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with sloping sides.', barrier: 'Demountable boards put up before a flood.',
   gate: 'A wall with gates in it: open until it closes at a set time, or when the water beside it reaches a set depth.',
   kerb: 'A low raised kerb or road hump that steers shallow water.', deepen: 'Deepens the river channel inside the outline (not tidal rivers).',
@@ -1619,6 +1623,8 @@ const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with 
   swale: 'A shallow grassed channel that carries and soaks up water.', greenroof: 'Green roofs hold the first millimetres of rain and release the rest slowly.',
   basin: 'A hollow that stores water during the storm.',
   resist: 'Flood doors, door guards, airbrick covers and non-return valves on the buildings in the area: no damage while the water outside stays below their height (at most 0.6 m, as the Environment Agency advises); above it, water gets in. On a 3D or scanned building, its doors get barriers that high.',
+  culvup: 'Replaces the culvert nearest where you click with a bigger one, of the shape and size you set.',
+  daylight: 'Opens up the culvert nearest where you click: the pipe goes and an open channel is cut along its route, its bed falling evenly from one end to the other.',
   pfrbld: 'For one building added from an IFC model or a scan: record its survey (airbricks, walls, drains) and fit measures to each way water gets in: flood doors or guards (each door on its own if needed), window guards, airbrick covers, wall sealant, non-return valves and a sump pump. Drains back up only where a sewer network has been imported.',
   recover: 'Resilient repairs (tiled floors, lime plaster, raised sockets) on the buildings in the area: less damage once water gets in. The reduction is your own estimate.',
   blueroof: 'Roofs that hold rainwater and let it out slowly through a restricted outlet, overflowing when full.',
@@ -1720,7 +1726,7 @@ function startDef(type){
   if(type === 'pfrbld') return openBuildingPFR();
   const defaults = {wall:{height:1.0}, barrier:{height:0.8}, embankment:{height:1.5, width:10}, basin:{depth:1.5, bund:0},
     kerb:{height:0.2}, deepen:{depth:0.5}, permeable:{}, raingarden:{depth:0.2}, swale:{width:4, depth:0.3}, trees:{}, greenroof:{retention:15},
-    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}, resist:{height:0.6}, recover:{reduction:30}};
+    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}, resist:{height:0.6}, recover:{reduction:30}, culvup:{shape:'box', width:2, height:1.5}, daylight:{width:6}};
   draft = {type, name: MNAMES[type] + ' ' + (MEAS.filter(m => m.type === type).length + 1), pts: [], ...defaults[type]};
   renderStrip();
   const f = (k, lbl, mn, mx, st) => `<label>${lbl}<input class="num" type="number" data-p="${k}" value="${draft[k]}" min="${mn}" max="${mx}" step="${st}"></label>`;
@@ -1732,6 +1738,9 @@ function startDef(type){
     blueroof: f('storage', 'Holds (mm)', 10, 150, 5) + f('release', 'Lets out (mm/h)', 0.5, 30, 0.5), butts: f('litres', 'Litres per building', 50, 5000, 50),
     pond: `<label>Type<select data-p="kind"><option value="pond">pond</option><option value="wetland">wetland</option></select></label>` + f('depth', 'Stores above water (m)', 0.2, 3, 0.1),
     trench: f('depth', 'Depth (m)', 0.3, 3, 0.1) + f('width', 'Width (m)', 0.5, 3, 0.1),
+    culvup: `<label>Shape<select data-p="shape"><option value="box">box</option><option value="circular">circular</option></select></label>`
+            + f('width', 'Width or diameter (m)', 0.3, 10, 0.1) + f('height', 'Height (box, m)', 0.3, 6, 0.1),
+    daylight: f('width', 'Channel width (m)', 1, 30, 1),
     resist: f('height', 'Keeps water out to (m)', 0.1, 0.6, 0.05), recover: f('reduction', 'Less damage once in (%)', 0, 80, 5),
     tank: f('volume', 'Volume (m³)', 10, 50000, 50) + f('inflow', 'Max inflow (m³/s)', 0.01, 5, 0.05),
     pump: f('rate', 'Rate (m³/s)', 0.01, 10, 0.05) + f('start', 'Starts at depth (m)', 0.05, 2, 0.05),
@@ -1749,23 +1758,23 @@ function startDef(type){
     i.oninput = () => { draft[i.dataset.p] = i.tagName === 'SELECT' ? i.value : +i.value;
       if(type === 'hedge' && i.dataset.p === 'kind'){ const w = $('defParams').querySelector('[data-p="width"]');   // typical widths
         if(w && (+w.value === 3 || +w.value === 10)){ w.value = draft.width = i.value === 'buffer' ? 10 : 3; } } }; });
-  const how = type === 'tank' ? 'Click where its inlet goes.' : type === 'pump' ? 'Click the intake, then where it discharges (or Enter to pump out of the area).'
+  const how = ['culvup', 'daylight'].includes(type) ? 'Click on the culvert (within 25 m of it).' : type === 'tank' ? 'Click where its inlet goes.' : type === 'pump' ? 'Click the intake, then where it discharges (or Enter to pump out of the area).'
     : ['greenroof', 'blueroof', 'butts', 'resist', 'recover'].includes(type) ? 'Click round the buildings.' : AREAT.has(type) ? 'Click the corners of the area.'
     : type === 'reconnect' ? 'Click along the stretch of bank to lower.'
     : type === 'hedge' ? 'Click along it, across the slope where runoff flows.'
     : ['leaky', 'debris'].includes(type) ? 'Click across the stream, bank to bank and a few metres beyond.'
     : 'Click along the line' + (['wall', 'barrier', 'embankment', 'kerb', 'gate'].includes(type) ? ', ending on high ground or another defence.' : '.');
-  $('defHint').textContent = how + (['tank'].includes(type) ? ' Esc to cancel.' : ' Enter to finish, Backspace to undo, Esc to cancel.');
+  $('defHint').textContent = how + (['tank', 'culvup', 'daylight'].includes(type) ? ' Esc to cancel.' : ' Enter to finish, Backspace to undo, Esc to cancel.');
   V3.setPicker((p) => {
     if(!draft) return;
     if(p) { draft.pts.push(p); V3.drawMeasures(MEAS, draft);
-            if((draft.type === 'tank' && draft.pts.length === 1) || (draft.type === 'pump' && draft.pts.length === 2)) finishDef(); }
+            if((['tank', 'culvup', 'daylight'].includes(draft.type) && draft.pts.length === 1) || (draft.type === 'pump' && draft.pts.length === 2)) finishDef(); }
     else finishDef();
   });
 }
 function finishDef(){
   if(!draft) return;
-  const ok = draft.pts.length >= (AREAT.has(draft.type) ? 3 : (['tank', 'pump'].includes(draft.type) ? 1 : 2));
+  const ok = draft.pts.length >= (AREAT.has(draft.type) ? 3 : (['tank', 'pump', 'culvup', 'daylight'].includes(draft.type) ? 1 : 2));
   if(ok) { draft.pts = draft.pts.filter((p, k, a) => !k || Math.hypot(p[0] - a[k-1][0], p[1] - a[k-1][1]) > 0.5); MEAS.push(draft); }
   draft = null; V3.setPicker(null); $('defParams').innerHTML = ''; $('defHint').textContent = ok ? '' : 'Not enough points: nothing was added.';
   renderStrip();

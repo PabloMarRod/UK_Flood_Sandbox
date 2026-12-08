@@ -276,3 +276,14 @@ def test_property_resilience_damage(preset):
     assert m["height"] == core.PFR_MAX_HEIGHT                                  # capped at 0.6 m
     got = core.pfr_by_building(preset, [m], None)
     assert len(got) > 10 and all(v == (0.6, 0.0) for v in got.values())
+
+
+def test_culvert_measures_pick_the_nearest_culvert():
+    import core
+    cl = [dict(id="a", pts=[[0, 0], [50, 0]]), dict(id="b", pts=[[0, 100], [50, 100]])]
+    assert core.nearest_culvert({}, [20, 10], cl)["id"] == "a" and core.nearest_culvert({}, [20, 95], cl)["id"] == "b"
+    assert core.nearest_culvert({}, [20, 50], cl) is None                  # nothing within reach
+    A = dict(H=5.0, poly_bng=[[-50, -50], [160, -50], [160, 150], [-50, 150]])
+    up, dl = core.check_measures(A, [dict(type="culvup", pts=[[20, 10]], shape="oval", width=20),
+                                     dict(type="daylight", pts=[[20, 10]])])
+    assert (up["shape"], up["width"], up["height"]) == ("box", 10.0, 1.5) and dl["width"] == 4.0

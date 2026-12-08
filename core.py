@@ -118,7 +118,8 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "debris": "Woody debris dam", "reconnect": "Floodplain reconnection", "hedge": "Hedge or buffer strip",
                  "soil": "Soil management", "blueroof": "Blue roofs", "butts": "Water butts",
                  "pond": "Retention pond or wetland", "trench": "Infiltration trench",
-                 "resist": "Flood doors and guards", "recover": "Resilient repairs", "pfrbld": "Property resilience for one building"}
+                 "resist": "Flood doors and guards", "recover": "Resilient repairs", "pfrbld": "Property resilience for one building",
+                 "culvup": "Culvert upsizing", "daylight": "De-culverting"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond",
               "resist", "recover", "pfrbld"}
 # Property flood resilience (CIRIA C790): resistance keeps water out up to a height (the Environment Agency says PFR
@@ -126,7 +127,7 @@ AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof"
 # limits the damage once water is in (the reduction is the user's estimate: no per-flood figure is established)
 PFR_MAX_HEIGHT = 0.6
 ROOF_TYPES = ("greenroof", "blueroof", "butts")      # measures that change what runs off the roofs they cover
-POINT_TYPES = {"tank", "pump"}                # a pump has two points: intake, then discharge (or one: out of the area)
+POINT_TYPES = {"tank", "pump", "culvup", "daylight"}   # culvert measures: a click on the culvert                # a pump has two points: intake, then discharge (or one: out of the area)
 # land-cover tags given to cells covered by surface measures: Horton (max, min mm/h, decay 1/h) at "normal"
 # ground, Manning n. Indicative values for well-maintained features, scaled with the ground condition.
 SUDS = {"perm": ((150, 40, 3), 0.015), "raing": ((200, 50, 3), 0.10), "swale": ((100, 20, 3), 0.06), "wood": ((120, 25, 3), 0.12),
@@ -193,6 +194,10 @@ def check_measures(A, ms):
             c["pump_lps"] = lim("pump_lps", 0.0, 0.0, 20.0); c["nrv"] = bool(m.get("nrv"))
             df = m.get("door_fits") if isinstance(m.get("door_fits"), dict) else {}
             c["door_fits"] = {str(k)[:120]: v for k, v in list(df.items())[:50] if v in ("asbuilt", "flooddoor", "guard")}
+        elif t == "culvup":         # the culvert's new size
+            c["shape"] = m.get("shape") if m.get("shape") in ("circular", "box") else "box"
+            c["width"] = lim("width", 2.0, 0.3, 10.0); c["height"] = lim("height", 1.5, 0.3, 6.0)
+        elif t == "daylight": c["width"] = lim("width", 4.0, 1.0, 30.0)          # the open channel's width
         elif t == "recover": c["reduction"] = lim("reduction", 30.0, 0.0, 80.0)          # % less damage once water is in
         elif t == "butts": c["litres"] = lim("litres", 200.0, 50.0, 5000.0)    # per building, empty at the start
         elif t in ("permeable", "trees"): pass
@@ -237,7 +242,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
     for m in measures:
-        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover", "pfrbld"):
+        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover", "pfrbld", "culvup", "daylight"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -292,8 +297,48 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
         else:                                          # wall, barrier, raised kerb, gate (its openings are 1D links)
             near = d <= H * 0.75
             vz[near] = np.maximum(vz[near], ground[near] + m["height"])
+    dls = [m for m in measures if m["type"] == "daylight"]
+    if dls and A.get("dir"):                                 # de-culverting last: it cuts through what is built over
+        cl = culvert_list(A)
+        for m in dls:
+            c = nearest_culvert(A, m["pts"][0], cl)
+            if c: vz = daylight(vxy, vz, ground, c, m["width"], H)
     if is_tidal_vertex is not None:
         vz[is_tidal_vertex] = ground[is_tidal_vertex]
+    return vz
+
+
+CULVERT_REACH = 25.0     # m: a culvert measure applies to the nearest culvert within this distance of the click
+
+
+def culvert_list(A):
+    f = Path(A["dir"]) / "cache" / "mesh_meta.json"
+    return json.loads(f.read_text()).get("culvert_list", []) if f.exists() else []
+
+
+def nearest_culvert(A, pt, cl=None):
+    """The culvert (from the area's list) nearest a clicked point, if within CULVERT_REACH."""
+    from shapely.geometry import LineString, Point
+    best = min(((LineString(c["pts"]).distance(Point(pt)), c) for c in (cl if cl is not None else culvert_list(A)) if len(c["pts"]) >= 2),
+               key=lambda x: x[0], default=None)
+    return best[1] if best and best[0] <= CULVERT_REACH else None
+
+
+def daylight(vxy, vz, ground, c, width, H):
+    """De-culverting: an open channel cut along a culvert's route, its bed falling evenly from the ground at the
+    upstream end to the ground at the downstream end (the culvert's ends are where the stream comes out)."""
+    import shapely
+    from shapely.geometry import LineString
+    g = LineString(c["pts"]); pts = shapely.points(vxy)
+    # at least a cell either side of the line, so whole cells get the bed (a one-vertex slot carries nothing)
+    d = shapely.distance(g, pts); near = d <= max(width / 2, H * 1.05)
+    if not near.any(): return vz
+    def end_bed(p):                                          # the stream bed where it comes out: lowest ground nearby
+        r2 = ((vxy - np.asarray(p)) ** 2).sum(1)
+        return float(ground[r2 <= (1.5 * H) ** 2].min()) if (r2 <= (1.5 * H) ** 2).any() else float(ground[np.argmin(r2)])
+    zu, zd = end_bed(c["pts"][0]), end_bed(c["pts"][-1])
+    s_ = shapely.line_locate_point(g, pts[near], normalized=True)
+    vz[near] = np.minimum(vz[near], zu + (zd - zu) * s_)
     return vz
 
 
@@ -897,8 +942,18 @@ def _structures(A, q, lines, cache):
     # Culverts: a pipe between a chamber at each end, each chamber topped at its cell's ground and deep enough for the
     # pipe to fit beneath, with the cell-chamber exchange area matched to the pipe's opening (as for gates).
     b = min(max(q.get("blockage", 0), 0), 95) / 100
+    resize, opened = {}, set()                              # culvert upsizing and de-culverting in this scenario
+    for m in (q.get("measures") or []):
+        if m["type"] in ("culvup", "daylight"):
+            c = nearest_culvert(A, m["pts"][0], cl)
+            if c and m["type"] == "culvup": resize[c["id"]] = (m["shape"], m["width"], m["height"] if m["shape"] == "box" else m["width"])
+            elif c: opened.add(c["id"])
     for k, c in enumerate(cl):
         shp, w, h, src = culvert_size(c, A.get("culverts_user"))
+        if c["id"] in opened:                               # now an open channel on the surface
+            out["culverts"].append(dict(id=c["id"], name=c["name"], shape=shp, width=w, height=h, source="opened up in this scenario",
+                                        modelled=False, opened=True)); continue
+        if c["id"] in resize: (shp, w, h), src = resize[c["id"]], "upsized in this scenario"
         up = free_cell(*c["pts"][0], taken); dn = free_cell(*c["pts"][-1], taken | ({up} if up else set()))
         if not up or not dn or up == dn:
             out["culverts"].append(dict(id=c["id"], name=c["name"], shape=shp, width=w, height=h, source=src, modelled=False)); continue

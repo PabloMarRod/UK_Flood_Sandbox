@@ -322,7 +322,7 @@ window.V3 = (() => {
   const MCOL = {wall: 0xc8742a, barrier: 0xe0b040, embankment: 0x8a7a4a, basin: 0x41606e, kerb: 0x8d8d8d, deepen: 0x2f6f9a,
                 permeable: 0xd4a83a, raingarden: 0x3f9a4a, swale: 0x2f9f9a, trees: 0x2f6f2f, greenroof: 0x7fc04a,
                 tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e, leaky: 0x7a5230, debris: 0x5e4426, reconnect: 0xc99a4b, hedge: 0x3f6b2a, buffer: 0x9cc56a, soil: 0x8a6a3a,
-                blueroof: 0x4a7fc0, butts: 0x5a6f8a, pond: 0x2c7fa8, trench: 0x8c8c6a, resist: 0x6c4a7e, recover: 0x9a7ab0, pfrbld: 0x6c4a7e};
+                blueroof: 0x4a7fc0, butts: 0x5a6f8a, pond: 0x2c7fa8, trench: 0x8c8c6a, resist: 0x6c4a7e, recover: 0x9a7ab0, pfrbld: 0x6c4a7e, culvup: 0x3d5a80, daylight: 0x2f9fb0};
   const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond', 'resist', 'recover', 'pfrbld']);
   function drawMeasures(list, draft) {
     if (!root) return;
@@ -366,6 +366,10 @@ window.V3 = (() => {
         drape(m.pts, MCOL[m.type], m.type === 'basin' ? 0.75 : 0.62, m.type === 'basin' ? 0.2 : 0.5);
         strip(m.pts.concat([m.pts[0]]), Math.max(2, Math.max(W, D) / 400), MCOL[m.type], 0.55, 0);   // coloured edge ribbon
         outlineFor(m.pts, 0x16303a, true);
+      } else if (m.type === 'culvup' || m.type === 'daylight') {        // a marker where the culvert was picked
+        const [x, z] = m.pts[0], r = Math.max(3, Math.max(W, D) / 200), hgt = Math.max(2, Math.max(W, D) / 260);
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.4, hgt, 16), new THREE.MeshLambertMaterial({color: MCOL[m.type]}));
+        mesh.position.set(x, hAt(x, z) + hgt / 2, z); mGroup.add(mesh);
       } else if (m.type === 'tank' || m.type === 'pump') {
         const [x, z] = m.pts[0], r = Math.max(4, Math.max(W, D) / 160), hgt = Math.max(3, Math.max(W, D) / 200);
         const g = m.type === 'tank' ? new THREE.CylinderGeometry(r, r, hgt, 20) : new THREE.BoxGeometry(r * 1.4, hgt, r * 1.4);

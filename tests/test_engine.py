@@ -275,3 +275,39 @@ def test_ponds_wetlands_and_trenches_run(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
     rpt = (tmp_path / "m.rpt").read_text()
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+
+
+@pytest.mark.engine
+def test_culvert_upsizing_and_de_culverting(tmp_path, monkeypatch):
+    """A small culvert under an embankment holds the river back; upsizing it (a click near it) passes more, and
+    de-culverting removes the pipe and cuts an open channel through the embankment that carries the river."""
+    import re, json, shutil, copy, numpy as np, h5py, core, areas
+    import openswmm.engine as eng
+    base = areas.load("jesmond-vale"); d = tmp_path / "area"; shutil.copytree(base["dir"], d)
+    A = copy.deepcopy(base); A["dir"] = str(d); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    m = np.load(d / "cache" / "mesh.npz"); cj = np.argwhere(m["is_chan"] & m["keep"]); c0 = np.median(cj, axis=0)
+    pick = lambda dj: (lambda jj: [X0 + (jj[1] + .5) * H, Y1 - (jj[0] + .5) * H])(cj[np.argmin(((cj - (c0 + [dj, 0])) ** 2).sum(1))])
+    up, mid, dn = pick(-12), pick(0), pick(12)
+    meta = json.loads((d / "cache" / "mesh_meta.json").read_text())
+    meta["culvert_list"] = [dict(id="t1", name="test", waterway="stream", pts=[up, mid, dn], tags={})]
+    (d / "cache" / "mesh_meta.json").write_text(json.dumps(meta)); A["culverts_user"] = {"t1": {"shape": "circular", "width": 0.5}}
+    bank = dict(type="embankment", pts=[[mid[0] - 80, mid[1]], [mid[0] + 80, mid[1]]], height=3.0, width=6)
+    monkeypatch.chdir(tmp_path)
+    def run(extra):
+        q, _ = core.validate(A, dict(depth=0, duration=60, profile="centre", sim=1.0, inflow="base", base_q=4, measures=[bank] + extra, use_measures=True))
+        core.write_inp(A, q, tmp_path / "m.inp", "m.h5"); text = (tmp_path / "m.inp").read_text()
+        eng.run_with_callback(str(tmp_path / "m.inp"), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+        rpt = (tmp_path / "m.rpt").read_text()
+        flow = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+CV\d+\s+CONDUIT\s+[\d.]", l)]
+        err = max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l)
+        md = h5py.File(tmp_path / "m.h5", "r")["Mesh2_face_max_depth"][:]; tsq = m["tsq"]
+        j, i = int((Y1 - dn[1]) // H), int((dn[0] - X0) // H); downstream = float(md[(tsq[:, 0] == j) & (tsq[:, 1] == i)].max())
+        return text, (flow[0] if flow else None), err, downstream
+    t_small, q_small, e_small, dn_small = run([])
+    t_big, q_big, e_big, dn_big = run([dict(type="culvup", pts=[[mid[0] + 5, mid[1]]], shape="box", width=3, height=2)])
+    t_open, q_open, e_open, dn_open = run([dict(type="daylight", pts=[mid], width=6)])
+    assert "CIRCULAR 0.500" in t_small and "RECT_CLOSED 2.000 3.000" in t_big
+    assert q_big > 2 * q_small and max(e_small, e_big, e_open) < 1.0
+    assert q_open is None and "CV0 " not in t_open                         # no pipe any more
+    assert dn_open > dn_small                                               # the open channel carries the river on
+    print("FLOWS", q_small, q_big, "downstream depth", dn_small, dn_big, dn_open)
