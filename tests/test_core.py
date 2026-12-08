@@ -164,3 +164,19 @@ def test_culvert_size_order():
     assert core.culvert_size(dict(c, tags={"width": "2", "height": "1.5 m"}))[:3] == ("box", 2.0, 1.5)
     assert core.culvert_size(dict(c, tags={}))[3] == "estimated"
     assert core.culvert_size(c, {"w1": {"shape": "box", "width": 3, "height": 2}}) == ("box", 3.0, 2.0, "your entry")
+
+
+def test_leaky_barrier_levels_follow_the_banks():
+    """Top on the lower bank top (plus `above`), gap half the bank height unless set; the line is raised to the top
+    only where the ground is lower (the channel), not on higher ground at its ends."""
+    import numpy as np, core
+    xy = np.array([[0, 0], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0]], float)
+    z = np.array([12.0, 11.0, 10.0, 10.0, 11.0, 13.4])                   # banks 12.0 and 13.4, bed 10.0
+    lv = core.leaky_levels(dict(pts=[[0, 0], [10, 0]], above=0.3, gap=0), xy, z)
+    assert lv == dict(bank=12.0, bed=10.0, crest=12.3, gap_used=1.0)
+    assert core.leaky_levels(dict(pts=[[0, 0], [10, 0]], above=0.3, gap=0.4), xy, z)["gap_used"] == 0.4
+    A = dict(H=5.0, poly_bng=[[-50, -50], [60, -50], [60, 50], [-50, 50]])
+    [m] = core.check_measures(A, [dict(type="leaky", pts=[[0, 0], [10, 0]], gap="", above=5)])
+    assert m["above"] == 1.0 and m["gap"] == 0.0                         # clamped; blank gap = automatic
+    vz = core.apply_measures(dict(H=5.0), xy, z.copy(), [m])
+    assert np.allclose(vz, [13.0, 13.0, 13.0, 13.0, 13.0, 13.4]) and m["crest"] == 13.0

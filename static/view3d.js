@@ -321,7 +321,7 @@ window.V3 = (() => {
   // user-placed defences (local coordinates), plus the one being drawn
   const MCOL = {wall: 0xc8742a, barrier: 0xe0b040, embankment: 0x8a7a4a, basin: 0x41606e, kerb: 0x8d8d8d, deepen: 0x2f6f9a,
                 permeable: 0xd4a83a, raingarden: 0x3f9a4a, swale: 0x2f9f9a, trees: 0x2f6f2f, greenroof: 0x7fc04a,
-                tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e};
+                tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e, leaky: 0x7a5230};
   const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof']);
   function drawMeasures(list, draft) {
     if (!root) return;
@@ -374,6 +374,23 @@ window.V3 = (() => {
           const curve = new THREE.QuadraticBezierCurve3(...arr);
           mGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(24)), new THREE.LineDashedMaterial({color: MCOL.pump, dashSize: 6, gapSize: 4})));
         }
+      } else if (m.type === 'leaky') {
+        // logs from the gap above the bed up to the top (lower bank + above), as the engine builds it (core.leaky_levels)
+        const step = H / 2, P = [];
+        for (let k = 0; k < m.pts.length - 1; k++) {
+          const [x1, z1] = m.pts[k], [x2, z2] = m.pts[k + 1], n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / step));
+          for (let u = 0; u <= n; u++) P.push([x1 + (x2 - x1) * u / n, z1 + (z2 - z1) * u / n]);
+        }
+        const g = P.map(([x, z]) => hAt(x, z)), bank = Math.min(g[0], g[g.length - 1]), bed = Math.min(...g);
+        const top = bank + (m.above ?? 0.3), low = bed + (m.gap || Math.max(0.1, (bank - bed) / 2)), p = [];
+        for (let k = 0; k < P.length - 1; k++) {
+          const b1 = Math.max(g[k], Math.min(low, top)), b2 = Math.max(g[k + 1], Math.min(low, top));
+          if (top <= b1 && top <= b2) continue;
+          const [x1, z1] = P[k], [x2, z2] = P[k + 1];
+          p.push(x1, b1, z1, x2, b2, z2, x2, top, z2, x1, b1, z1, x2, top, z2, x1, top, z1);
+        }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); geo.computeVertexNormals();
+        mGroup.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color: MCOL.leaky, side: THREE.DoubleSide})));
       } else if (m.type === 'swale') { strip(m.pts, 0.5, MCOL.swale, 0.85, m.width); strip(m.pts, Math.max(2, Math.max(W, D) / 400), MCOL.swale, 0.55, 0); }
       else strip(m.pts, m.height, MCOL[m.type], m.type === 'barrier' ? 0.85 : 1, m.type === 'embankment' ? m.width : 0);
     }

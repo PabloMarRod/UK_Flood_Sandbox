@@ -100,3 +100,34 @@ def test_culvert_carries_river_under_embankment(tmp_path, monkeypatch):
     q_open, err_open = run(0); q_blocked, err_blocked = run(90)
     assert q_open > 3.0 and err_open < 1.0             # carries the river (4 m3/s)
     assert q_blocked < 0.4 * q_open and err_blocked < 1.0
+
+
+@pytest.mark.engine
+def test_leaky_barrier_passes_the_river_beneath_it(tmp_path, monkeypatch):
+    """A leaky barrier across the river: the river passes through the openings beneath it, without oscillating, and
+    the 1D water balance stays intact."""
+    import re, numpy as np, core, areas
+    from pathlib import Path
+    A = areas.load("jesmond-vale"); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    sys.path.insert(0, str(Path(__file__).parent)); from _river import reach
+    j, i, along, (pj, pi), wet = reach(A, np.load(Path(A["dir"]) / "cache" / "mesh.npz"))   # a straight reach
+    s0, s1 = min(wet) - 15 / H, max(wet) + 15 / H                           # bank to bank, 15 m onto each side
+    at = lambda s_: [X0 + (i + pi * s_ + .5) * H, Y1 - (j + pj * s_ + .5) * H]
+    ms = [dict(type="leaky", pts=[at(s0), at(s1)], above=0.3)]
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path)
+    def run(measures):
+        q, _ = core.validate(A, dict(depth=0, duration=60, profile="centre", sim=1.0, inflow="base", base_q=4,
+                                     measures=measures, use_measures=bool(measures)))
+        inp = tmp_path / "m.inp"; core.write_inp(A, q, inp, "m.h5")
+        eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+        return q, (tmp_path / "m.rpt").read_text(), inp.read_text()
+    q, rpt, inp = run(ms)
+    lk = q["measures"][0]
+    assert lk["crest"] > lk["bank"] > lk["bed"] and lk["gap_used"] > 0
+    assert "LO1_0" in inp                                                  # at least one opening in the channel
+    flows = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+LO\d+_\d+\s+ORIFICE\s+[\d.]", l)]
+    errs = [abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l]
+    assert sum(flows) > 0.5                                                # the river gets through the gap
+    assert max(flows) < 4 * 3                                              # no runaway oscillation (4 m3/s river)
+    assert max(errs) < 1.0

@@ -17,6 +17,7 @@ GAUGE_START = "2012-06-28T15:00"  # rain onset on Thunder Thursday (UTC)
 MAX_RUN_S = 600                   # warn about runs estimated above 10 minutes
 MAX_RUN_HARD_S = 3600             # refuse runs estimated above 60 minutes
 GATE_OPEN_H, GATE_OPEN_W = 0.5, 1.0     # m, each gate opening (one per cell along the gate): passes about 2 m3/s
+LEAKY_OPEN_H, LEAKY_OPEN_W = 0.5, 1.0     # m, opening under a leaky barrier, one per channel cell (as gates)
 QUIET_W = 0.4                     # an hour with no storm, burst or flood wave costs about 40% of a storm hour (measured)
 CALIB = ROOT / "runs" / "calibration.json"
 DEFAULT_K = 4.5e-4                # seconds per cell per simulated hour (single core, measured in development)
@@ -113,7 +114,7 @@ def _cdf(profile, x):
 MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "Demountable barrier", "basin": "Storage basin",
                  "permeable": "Permeable surface", "raingarden": "Rain garden", "swale": "Swale", "trees": "Tree planting",
                  "kerb": "Raised kerb", "deepen": "Channel deepening", "greenroof": "Green roofs",
-                 "tank": "Storage tank", "pump": "Pump", "gate": "Flood gate"}
+                 "tank": "Storage tank", "pump": "Pump", "gate": "Flood gate", "leaky": "Leaky barrier"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof"}
 POINT_TYPES = {"tank", "pump"}                # a pump has two points: intake, then discharge (or one: out of the area)
 # land-cover tags given to cells covered by surface measures: Horton (max, min mm/h, decay 1/h) at "normal"
@@ -156,6 +157,11 @@ def check_measures(A, ms):
             c["pts"] = pts[:1]
         elif t == "pump":
             c["rate"] = lim("rate", 0.2, 0.01, 10.0); c["start"] = lim("start", 0.3, 0.05, 2.0); c["pts"] = pts[:2]
+        elif t == "leaky":
+            # Countryside Stewardship indicative design: top log on the bank top, lower logs halfway between bed and
+            # bank top. above: top above the lower bank (m); gap: opening under it (m), 0 = half the bank height
+            c["above"] = lim("above", 0.3, 0.0, 1.0)
+            c["gap"] = lim("gap", 0.0, 0.0, 1.5) if m.get("gap") not in (None, "") else 0.0
         elif t == "gate":
             c["height"] = lim("height", 1.2, 0.2, 6.0)
             c["mode"] = m.get("mode") if m.get("mode") in ("time", "level", "open", "closed") else "time"
@@ -203,6 +209,13 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
                 vz[ring] = np.maximum(vz[ring], ground[ring] + m["bund"])
             continue
         g = LineString(m["pts"]); d = shapely.distance(g, pts)
+        if m["type"] == "leaky":
+            near = d <= H * 0.75
+            if not near.any():
+                continue
+            m.update(leaky_levels(m, vxy[near], ground[near]))
+            vz[near] = np.maximum(vz[near], m["crest"])     # openings under it are 1D links (_structures)
+            continue
         if m["type"] == "embankment":
             half, slope = m["width"] / 2, 3.0
             near = d <= half + m["height"] * slope
@@ -213,6 +226,18 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     if is_tidal_vertex is not None:
         vz[is_tidal_vertex] = ground[is_tidal_vertex]
     return vz
+
+
+def leaky_levels(m, xy, z):
+    """Levels of a leaky barrier from the ground along its line: the lower of the two bank tops (the ground at the
+    line's ends), the bed (lowest ground), the crest (bank top + above) and the gap under it (half the bank height
+    unless set). xy, z: points near the line and their ground heights."""
+    a, b = np.asarray(m["pts"][0]), np.asarray(m["pts"][-1])
+    za = z[np.argmin(((xy - a) ** 2).sum(1))]; zb = z[np.argmin(((xy - b) ** 2).sum(1))]
+    bank, bed = float(min(za, zb)), float(z.min())
+    gap = m.get("gap") or max(0.1, (bank - bed) / 2)
+    return dict(bank=round(bank, 3), bed=round(bed, 3), crest=round(bank + m.get("above", 0.3), 3),
+                gap_used=round(float(min(gap, max(bank - bed, 0.1))), 3))
 
 
 def validate(A, p):
@@ -759,7 +784,7 @@ def _structures(A, q, lines, cache):
     input-file lines and the triangle tags used for the links."""
     import shapely
     from shapely.geometry import LineString
-    ms = [m for m in (q.get("measures") or []) if m["type"] in ("tank", "pump", "gate")]
+    ms = [m for m in (q.get("measures") or []) if m["type"] in ("tank", "pump", "gate", "leaky")]
     out = dict(junctions=[], outfalls=[], storage=[], orifices=[], pumps=[], conduits=[], xsections=[], curves=[], controls=[],
                coords=[], nodemap=[], culverts=[])
     mf = cache / "mesh_meta.json"
@@ -844,6 +869,31 @@ def _structures(A, q, lines, cache):
                 out["outfalls"].append(f"{dis} {z - 3:.3f} FREE"); out["coords"].append(f"{dis} {X0 + (i + .5) * H + 3:.1f} {Y1 - (j + .5) * H:.1f}")
             out["curves"] += [f"PC{n} PUMP2 0.0 {m['rate']:.4f}", f"PC{n} 3.0 {m['rate']:.4f}"]
             out["pumps"].append(f"P{n} {well} {dis} PC{n} ON {m['start']:.2f} 0.05")
+        elif m["type"] == "leaky" and "bank" in m:
+            # Openings under the barrier wherever the ground either side is below the bank tops (the channel): a
+            # chamber each side joined by an opening the height of the gap, laid out as for gates (always open).
+            ln = LineString(m["pts"]); L = ln.length; k = 0
+            for s in np.arange(H / 2, L, H):
+                p = ln.interpolate(s); a = ln.interpolate(min(s + 1, L)); b_ = ln.interpolate(max(s - 1, 0))
+                dx, dy = a.x - b_.x, a.y - b_.y; nn = math.hypot(dx, dy) or 1; nx, ny = -dy / nn, dx / nn
+                near_line = lambda x, y, ln=ln: ln.distance(shapely.Point(x, y)) < H * 1.6
+                side = lambda x, y, sx=p.x, sy=p.y, nx=nx, ny=ny: (x - sx) * nx + (y - sy) * ny
+                ca = free_cell(p.x + nx * H * 2.2, p.y + ny * H * 2.2, taken, lambda x, y: near_line(x, y) or side(x, y) <= 0)
+                cb = free_cell(p.x - nx * H * 2.2, p.y - ny * H * 2.2, taken, lambda x, y: near_line(x, y) or side(x, y) >= 0)
+                if not ca or not cb or ca == cb: continue
+                za, zb = zcell(*ca), zcell(*cb)
+                if max(za, zb) > m["bank"] - 0.05: continue          # on the banks or floodplain: water goes over it
+                la, lb, lid = f"LA{n}_{k}", f"LB{n}_{k}", f"LO{n}_{k}"
+                # One opening per channel cell, no larger than a gate's (LEAKY_OPEN_H x LEAKY_OPEN_W): larger or
+                # side-by-side openings made the coupling oscillate (tested), so a wide or tall gap passes less here
+                # than it would in the river, and the barrier holds back somewhat more than a real one.
+                oh, ow = min(m["gap_used"], LEAKY_OPEN_H), min(LEAKY_OPEN_W, H); inv = min(za, zb) - oh - 0.1
+                out["storage"] += [f"{la} {inv:.3f} {za - inv:.3f} 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0",
+                                   f"{lb} {inv:.3f} {zb - inv:.3f} 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0"]
+                link(f"l{n}a{k}", *ca, la, oh * ow); link(f"l{n}b{k}", *cb, lb, oh * ow)
+                out["orifices"].append(f"{lid} {la} {lb} SIDE {inv:.3f} 0.65 NO")
+                out["xsections"].append(f"{lid} RECT_CLOSED {oh:.2f} {ow:.2f} 0 0")
+                k += 1
         elif m["type"] == "gate":
             ln = LineString(m["pts"]); L = ln.length; pairs = []
             for s in np.arange(H / 2, L, H):
