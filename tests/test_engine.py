@@ -420,3 +420,34 @@ def test_new_course_bank_weirs_work_both_ways_on_a_free_flowing_river(tmp_path, 
     weirs = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+DWR0_\d+\s+WEIR\s+[\d.]", l)]
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
     assert weirs and sum(w > 0.01 for w in weirs) >= len(weirs) // 2          # exchange along most of its length
+
+
+@pytest.mark.engine
+def test_new_course_stays_in_bank_then_overtops(tmp_path, monkeypatch):
+    """A synthetic valley with a 10 m channel and 3 m banks: at a low flow the river and the new course stay in
+    bank, the floodplain beside the course stays dry and its bank weirs barely pass water; at a high flow it
+    overtops, water spreads onto the floodplain and the weirs pass water along the whole course."""
+    import re, sys, numpy as np, h5py, core
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent)); from _synth import make; from _river import reach
+    A, _ = make(tmp_path / "valley", bank=3.0, width=10.0); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    mesh = np.load(Path(A["dir"]) / "cache" / "mesh.npz"); tsq = mesh["tsq"]
+    j, i, (dj, di), (pj, pi), wet = reach(A, mesh); mid = (min(wet) + max(wet)) / 2; out_ = max(wet) + 6
+    at = lambda t, o=mid: [X0 + (i + pi * o + di * t + .5) * H, Y1 - (j + pj * o + dj * t + .5) * H]
+    rm = dict(type="remeander", pts=[at(-15), at(-8, out_), at(0, out_ + 3), at(8, out_), at(15)], width=2.0, depth=1.0)
+    side = [(int(round(j + pj * (out_ + 2) + dj * t)), int(round(i + pi * (out_ + 2) + di * t))) for t in range(-6, 7, 2)]
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); res = {}
+    for Q in (1, 20):
+        q, _ = core.validate(A, dict(depth=0, duration=60, profile="centre", sim=1.5, inflow="base", base_q=Q, measures=[rm], use_measures=True))
+        core.write_inp(A, q, tmp_path / "m.inp", "m.h5")
+        eng.run_with_callback(str(tmp_path / "m.inp"), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+        rpt = (tmp_path / "m.rpt").read_text()
+        assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+        md = h5py.File(tmp_path / "m.h5", "r")["Mesh2_face_max_depth"][:]
+        G = np.zeros((A["NY"], A["NX"])); np.maximum.at(G, (tsq[:, 0], tsq[:, 1]), md)
+        w = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+DWR0_\d+\s+WEIR\s+[\d.]", l)]
+        res[Q] = (max(G[c] for c in side), sum(x > 0.01 for x in w), len(w))
+    dry, active_low, n = res[1]; wet_, active_high, _ = res[20]
+    assert dry < 0.05 and active_low <= n // 4                              # in bank: floodplain dry, weirs quiet
+    assert wet_ > 0.5 and active_high >= 3 * n // 4                         # overtopped: spreads, weirs all along
