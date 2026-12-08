@@ -200,6 +200,7 @@ def check_measures(A, ms):
         elif t == "beaver":         # beavers on a stretch of river: how many dams, how high, how leaky, which layout
             c["density"] = lim("density", BEAVER_DENSITY, 0.1, 30.0); c["height"] = lim("height", BEAVER_HEIGHT, 0.1, 2.0)
             c["leak"] = lim("leak", BEAVER_LEAK, 0.0, LEAKY_OPEN_H); c["seed"] = int(lim("seed", 1, 0, 1e6))
+            c["wood_weight"] = lim("wood_weight", BEAVER_WOOD_WEIGHT, 0.0, 1.0)
             c["dams"] = beaver_dams(A, c) if A.get("dir") else []
         elif t == "daylight":       # the open stream's real width and bank height above its bed
             c["width"] = lim("width", 2.0, 0.5, 20.0); c["depth"] = lim("depth", 1.0, 0.3, 5.0)
@@ -371,6 +372,46 @@ def daylight(vxy, vz, ground, c, m, H, X0, Y1):
 # in HEC-RAS, and placed where dam-building is likelier: gentle and narrow reaches (two of the factors of the Beaver
 # Dam Capacity model), at random with a seed so a layout can be repeated or varied.
 BEAVER_DENSITY, BEAVER_HEIGHT, BEAVER_LEAK = 1.0, 0.6, 0.1
+# Woody cover beside the river, as in the Beaver Forage Index (Graham et al. 2020): how much of the ground within 10 m
+# (streamside) and 40 m (riparian) of the banks, over 50 m up and down the river, is woodland or scrub. From the
+# trees the 3D view finds in the LiDAR surface model (each taken as a crown of BEAVER_CROWN m radius, assumed) and
+# OpenStreetMap woods and scrub. Weighted by BEAVER_WOOD_WEIGHT (0: woodland ignored; 1: no woody cover, no dams).
+BEAVER_STREAMSIDE, BEAVER_RIPARIAN, BEAVER_CROWN, BEAVER_WOOD_WEIGHT = 10.0, 40.0, 3.0, 0.75
+
+
+def woody_cover(A):
+    """A function (x, y arrays in BNG) -> True where woodland or scrub: LiDAR trees from the 3D scene, if it has been
+    built, and OpenStreetMap natural=wood/scrub polygons. Also returns which sources were found."""
+    from scipy.spatial import cKDTree
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    import shapely
+    from pyproj import Transformer
+    d = Path(A["dir"]); used = []
+    tree = None; sc = d / "cache" / "scene.json"
+    if sc.exists():
+        try:
+            t = json.loads(sc.read_text()).get("trees") or []
+            if t: tree = cKDTree([[A["X0"] + x, A["Y1"] - z] for x, z, *_ in t]); used.append("LiDAR trees")
+        except Exception: tree = None
+    woods = []
+    try:
+        tf = Transformer.from_crs(4326, 27700, always_xy=True).transform
+        for e in json.loads((d / "data" / "osm.json").read_text())["elements"]:
+            g_, tg = e.get("geometry"), e.get("tags", {})
+            if e["type"] == "way" and g_ and tg.get("natural") in ("wood", "scrub") or (e["type"] == "way" and g_ and tg.get("landuse") == "forest"):
+                xs, ys = tf([q_["lon"] for q_ in g_], [q_["lat"] for q_ in g_])
+                if len(xs) > 3: woods.append(Polygon(list(zip(xs, ys))).buffer(0))
+    except Exception:
+        woods = []
+    wood = unary_union(woods) if woods else None
+    if wood is not None: used.append("OpenStreetMap woods")
+    def is_woody(x, y):
+        x, y = np.asarray(x, float), np.asarray(y, float); out = np.zeros(x.shape, bool)
+        if tree is not None: out |= tree.query(np.c_[x, y], distance_upper_bound=BEAVER_CROWN)[0] <= BEAVER_CROWN
+        if wood is not None: out |= shapely.contains_xy(wood, x, y)
+        return out
+    return is_woody, used
 
 
 def beaver_dams(A, m):
@@ -390,6 +431,7 @@ def beaver_dams(A, m):
         j, i = int((Y1 - y) // H), int((x - X0) // H)
         return 0 <= j < ch.shape[0] and 0 <= i < ch.shape[1] and bool(ch[j, i])
     g = LineString(m["pts"]); L = g.length; cand = []
+    is_woody, m["wood_sources"] = woody_cover(A) if m.get("wood_weight", BEAVER_WOOD_WEIGHT) > 0 else (None, [])
     for s in np.arange(H, L - H + 1e-9, H):
         p = g.interpolate(s); a = g.interpolate(min(s + H, L)); b = g.interpolate(max(s - H, 0))
         tx, ty = a.x - b.x, a.y - b.y; nrm = np.hypot(tx, ty) or 1; nx, ny = -ty / nrm, tx / nrm
@@ -397,9 +439,20 @@ def beaver_dams(A, m):
         width = H * sum(chan(p.x + nx * k * H, p.y + ny * k * H) for k in range(-6, 7))
         zb_, za_ = bed(b.x, b.y), bed(a.x, a.y)
         grad = abs(za_ - zb_) / max(np.hypot(a.x - b.x, a.y - b.y), 1.0) if np.isfinite(za_ + zb_) else 0.05
-        cand.append((s, p.x, p.y, nx, ny, width, 1.0 / (1 + grad / 0.02) / (1 + width / 10.0)))
+        score = 1.0 / (1 + grad / 0.02) / (1 + width / 10.0)
+        if is_woody is not None:                             # woody cover beside the banks, 50 m up and down
+            ww = m.get("wood_weight", BEAVER_WOOD_WEIGHT); tx_, ty_ = -ny, nx; cov = []
+            for far in (BEAVER_STREAMSIDE, BEAVER_RIPARIAN):
+                al = np.arange(-50, 51, 5.0); off = np.arange(width / 2 + 1, width / 2 + far + 1e-9, 2.0)
+                A_, O_ = np.meshgrid(al, off); A_, O_ = A_.ravel(), O_.ravel()
+                xs = np.r_[p.x + tx_ * A_ + nx * O_, p.x + tx_ * A_ - nx * O_]
+                ys = np.r_[p.y + ty_ * A_ + ny * O_, p.y + ty_ * A_ - ny * O_]
+                cov.append(float(is_woody(xs, ys).mean()))
+            score *= (1 - ww) + ww * (0.5 * cov[0] + 0.5 * cov[1])
+        cand.append((s, p.x, p.y, nx, ny, width, score))
     n = max(1, int(round(L / 1000.0 * m["density"])))
     rng = np.random.default_rng(m["seed"]); out = []
+    cand = [c for c in cand if c[-1] > 0]                  # no woody cover at all with full weight: no dams there
     while cand and len(out) < n:
         w_ = np.array([c[-1] for c in cand]); k = rng.choice(len(cand), p=w_ / w_.sum())
         s, x, y, nx, ny, width, _ = cand[k]

@@ -297,3 +297,25 @@ def test_beaver_defaults_and_limits():
     assert 0.4 <= core.BEAVER_DENSITY <= 1.6 and 0.55 <= core.BEAVER_HEIGHT <= 0.97           # within the published ranges
     [b] = core.check_measures(A, [dict(type="beaver", pts=[[0, 0], [500, 0]], density=99, height=9, leak=3)])
     assert (b["density"], b["height"], b["leak"]) == (30.0, 2.0, core.LEAKY_OPEN_H)
+
+
+def test_beaver_dams_follow_woody_cover(tmp_path):
+    """Woody cover comes from the 3D scene's LiDAR trees and OpenStreetMap woods; with full weight on it, a stretch
+    with no woodland at all gets no dams, and with no weight it gets them anyway."""
+    import json, shutil, copy, sys, numpy as np, core, areas
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent)); from _river import reach
+    base = areas.load("jesmond-vale"); d = tmp_path / "a"; shutil.copytree(base["dir"], d)
+    A = copy.deepcopy(base); A["dir"] = str(d); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    (d / "data" / "osm.json").write_text(json.dumps({"elements": []})); (d / "cache" / "scene.json").unlink(missing_ok=True)
+    f, used = core.woody_cover(A)
+    assert used == [] and not f(np.array([X0 + 100.0]), np.array([Y1 - 100.0])).any()
+    (d / "cache" / "scene.json").write_text(json.dumps(dict(trees=[[100.0, 100.0, 10.0, 12.0]])))
+    f, used = core.woody_cover(A)
+    assert used == ["LiDAR trees"] and f(np.array([X0 + 101.0, X0 + 110.0]), np.array([Y1 - 100.0] * 2)).tolist() == [True, False]
+    (d / "cache" / "scene.json").unlink()
+    j, i, (dj, di), (pj, pi), wet = reach(A, np.load(d / "cache" / "mesh.npz")); mid = (min(wet) + max(wet)) / 2
+    at = lambda t: [X0 + (i + pi * mid + di * t + .5) * H, Y1 - (j + pj * mid + dj * t + .5) * H]
+    bv = dict(type="beaver", pts=[at(-40), at(40)], density=10)
+    assert core.check_measures(A, [dict(bv, wood_weight=1.0)])[0]["dams"] == []
+    assert len(core.check_measures(A, [dict(bv, wood_weight=0.0)])[0]["dams"]) == 4

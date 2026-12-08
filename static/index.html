@@ -1625,7 +1625,7 @@ const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with 
   swale: 'A shallow grassed channel that carries and soaks up water.', greenroof: 'Green roofs hold the first millimetres of rain and release the rest slowly.',
   basin: 'A hollow that stores water during the storm.',
   resist: 'Flood doors, door guards, airbrick covers and non-return valves on the buildings in the area: no damage while the water outside stays below their height (at most 0.6 m, as the Environment Agency advises); above it, water gets in. On a 3D or scanned building, its doors get barriers that high.',
-  beaver: 'Beavers living on the stretch of river you draw build dams across it: as many as the density gives, placed at random (the layout number repeats or changes it) where the river is gentler and narrower. Each dam is a weir built up from the bed that leaks at its foot. Defaults: 1 dam per km (British catchments average 0.4 to 1.6), 0.6 m high (Scottish dams 0.55 to 0.97 m); the leak is assumed.',
+  beaver: 'Beavers living on the stretch of river you draw build dams across it: as many as the density gives, placed at random (the layout number repeats or changes it) where the river is gentler and narrower and has more trees and scrub within 10 m and 40 m of its banks (from the LiDAR trees in the 3D view and OpenStreetMap woods; the woodland weight sets how much that counts, 1 meaning no dams without any). Each dam is a weir built up from the bed that leaks at its foot. Defaults: 1 dam per km (British catchments average 0.4 to 1.6), 0.6 m high (Scottish dams 0.55 to 0.97 m); the leak is assumed.',
   culvup: 'Replaces the culvert nearest where you click with a bigger one, of the shape and size you set.',
   daylight: 'Opens up the culvert nearest where you click: the pipe goes for an open stream of the width and bank height you set, its bed falling evenly from one end to the other. The stream is modelled at its real width; the ground over the old culvert comes down to the bank tops, one cell wide.',
   pfrbld: 'For one building added from an IFC model or a scan: record its survey (airbricks, walls, drains) and fit measures to each way water gets in: flood doors or guards (each door on its own if needed), window guards, airbrick covers, wall sealant, non-return valves and a sump pump. Drains back up only where a sewer network has been imported.',
@@ -1729,7 +1729,7 @@ function startDef(type){
   if(type === 'pfrbld') return openBuildingPFR();
   const defaults = {wall:{height:1.0}, barrier:{height:0.8}, embankment:{height:1.5, width:10}, basin:{depth:1.5, bund:0},
     kerb:{height:0.2}, deepen:{depth:0.5}, permeable:{}, raingarden:{depth:0.2}, swale:{width:4, depth:0.3}, trees:{}, greenroof:{retention:15},
-    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}, resist:{height:0.6}, recover:{reduction:30}, culvup:{shape:'box', width:2, height:1.5}, daylight:{width:2, depth:1}, beaver:{density:1, height:0.6, leak:0.1, seed:1}};
+    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}, resist:{height:0.6}, recover:{reduction:30}, culvup:{shape:'box', width:2, height:1.5}, daylight:{width:2, depth:1}, beaver:{density:1, height:0.6, leak:0.1, seed:1, wood_weight:0.75}};
   draft = {type, name: MNAMES[type] + ' ' + (MEAS.filter(m => m.type === type).length + 1), pts: [], ...defaults[type]};
   renderStrip();
   const f = (k, lbl, mn, mx, st) => `<label>${lbl}<input class="num" type="number" data-p="${k}" value="${draft[k]}" min="${mn}" max="${mx}" step="${st}"></label>`;
@@ -1743,7 +1743,8 @@ function startDef(type){
     trench: f('depth', 'Depth (m)', 0.3, 3, 0.1) + f('width', 'Width (m)', 0.5, 3, 0.1),
     culvup: `<label>Shape<select data-p="shape"><option value="box">box</option><option value="circular">circular</option></select></label>`
             + f('width', 'Width or diameter (m)', 0.3, 10, 0.1) + f('height', 'Height (box, m)', 0.3, 6, 0.1),
-    beaver: f('density', 'Dams per km', 0.1, 30, 0.1) + f('height', 'Dam height (m)', 0.1, 2, 0.05) + f('leak', 'Leak opening (m)', 0, 0.5, 0.05) + f('seed', 'Layout', 0, 999, 1),
+    beaver: f('density', 'Dams per km', 0.1, 30, 0.1) + f('height', 'Dam height (m)', 0.1, 2, 0.05) + f('leak', 'Leak opening (m)', 0, 0.5, 0.05) + f('seed', 'Layout', 0, 999, 1)
+            + f('wood_weight', 'Woodland weight (0 to 1)', 0, 1, 0.05),
     daylight: f('width', 'Stream width (m)', 0.5, 20, 0.5) + f('depth', 'Bank height (m)', 0.3, 5, 0.1),
     resist: f('height', 'Keeps water out to (m)', 0.1, 0.6, 0.05), recover: f('reduction', 'Less damage once in (%)', 0, 80, 5),
     tank: f('volume', 'Volume (m³)', 10, 50000, 50) + f('inflow', 'Max inflow (m³/s)', 0.01, 5, 0.05),
