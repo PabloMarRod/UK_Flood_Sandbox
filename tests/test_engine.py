@@ -204,3 +204,26 @@ def test_hedges_and_buffer_strips_change_the_ground_cover_and_run(tmp_path, monk
     monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
     rpt = (tmp_path / "m.rpt").read_text()
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+
+
+@pytest.mark.engine
+def test_soil_management_retags_grass_not_paving_and_runs(tmp_path, monkeypatch):
+    import core, areas
+    A = areas.load("jesmond-vale")
+    q, _ = core.validate(A, dict(depth=0, duration=30, profile="centre", sim=1.0, inflow="base", base_q=1))
+    core.write_inp(A, q, tmp_path / "b.inp", "b.h5"); t0 = (tmp_path / "b.inp").read_text()
+    sec = lambda t, s: [l.split() for l in t.split(s)[1].split("[")[0].split("\n") if l.split()]
+    vx = [(float(r[0]), float(r[1])) for r in sec(t0, "[2D_VERTICES]")]
+    tri0 = sec(t0, "[2D_TRIANGLES]")
+    x, y = vx[int(next(r for r in tri0[len(tri0) // 2:] if r[5] == "green")[0])]
+    ms = [dict(type="soil", pts=[[x - 60, y - 60], [x + 60, y - 60], [x + 60, y + 60], [x - 60, y + 60]])]
+    q, _ = core.validate(A, dict(depth=20, duration=30, profile="centre", sim=1.0, inflow="base", base_q=1, measures=ms, use_measures=True))
+    inp = tmp_path / "m.inp"; core.write_inp(A, q, inp, "m.h5"); t1 = inp.read_text()
+    tri1 = sec(t1, "[2D_TRIANGLES]")
+    changed = [(a[5], b[5]) for a, b in zip(tri0, tri1) if a[5] != b[5]]
+    assert changed and all(b == "soil" and a in ("green", "mixed") for a, b in changed)     # paving left alone
+    assert "soil HORTON" in t1
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0

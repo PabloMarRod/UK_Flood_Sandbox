@@ -215,3 +215,14 @@ def test_hedge_or_buffer_strip():
     xy = np.array([[0, 0], [5, 0]], float); z = np.array([10.0, 11.0])
     assert np.allclose(core.apply_measures(dict(H=5.0), xy, z.copy(), [h, b]), z)
     assert core.SUDS["hedge"][1] > core.SUDS["buffer"][1] > 0.035     # rougher than ordinary grass (0.035)
+
+
+def test_soil_management_soaks_up_more_than_grass_and_keeps_levels():
+    import numpy as np, core
+    A = dict(H=5.0, poly_bng=[[-50, -50], [60, -50], [60, 50], [-50, 50]])
+    [m] = core.check_measures(A, [dict(type="soil", pts=[[0, 0], [20, 0], [20, 20], [0, 20]])])
+    assert m["type"] == "soil" and "soil" in core.AREA_TYPES
+    xy = np.array([[5, 5], [10, 10]], float); z = np.array([10.0, 11.0])
+    assert np.allclose(core.apply_measures(dict(H=5.0), xy, z.copy(), [m]), z)
+    for soil in ("dry", "normal", "wet"):
+        assert core.SUDS["soil"][0][0] > core.SOILS[soil][0][0]          # more than ordinary grass soaks up

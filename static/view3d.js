@@ -321,8 +321,8 @@ window.V3 = (() => {
   // user-placed defences (local coordinates), plus the one being drawn
   const MCOL = {wall: 0xc8742a, barrier: 0xe0b040, embankment: 0x8a7a4a, basin: 0x41606e, kerb: 0x8d8d8d, deepen: 0x2f6f9a,
                 permeable: 0xd4a83a, raingarden: 0x3f9a4a, swale: 0x2f9f9a, trees: 0x2f6f2f, greenroof: 0x7fc04a,
-                tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e, leaky: 0x7a5230, debris: 0x5e4426, reconnect: 0xc99a4b, hedge: 0x3f6b2a, buffer: 0x9cc56a};
-  const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof']);
+                tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e, leaky: 0x7a5230, debris: 0x5e4426, reconnect: 0xc99a4b, hedge: 0x3f6b2a, buffer: 0x9cc56a, soil: 0x8a6a3a};
+  const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil']);
   function drawMeasures(list, draft) {
     if (!root) return;
     if (mGroup) root.remove(mGroup);
