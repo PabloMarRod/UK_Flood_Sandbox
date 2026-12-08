@@ -1610,6 +1610,9 @@ const ICON = {
   offline: '<path d="M2 9h4"/><path d="M6 9c1-1 2-1 3 0"/><path d="M9 7h12v11H9z"/><path d="M11 13h8"/>',
   raf: '<path d="M2 18c4-6 16-6 20 0"/><path d="M2 18h20"/><circle cx="12" cy="16" r="1.2"/><path d="M5 11c1.2-.8 2.3-.8 3.5 0"/>',
   gully: '<path d="M4 3c2 6 0 12 4 18M20 3c-2 6 0 12-4 18"/><path d="M7 8h10M8 14h8"/>',
+  grp_river: '<path d="M2 8c3 0 3 2 6 2s3-2 6-2 3 2 6 2"/><path d="M2 14c3 0 3 2 6 2s3-2 6-2 3 2 6 2"/><path d="M2 20h20"/>',
+  grp_wood: '<path d="M12 21v-5"/><path d="M12 3c-3.3 2.6-5.5 5.4-5.5 8.2a5.5 5.5 0 0 0 11 0C17.5 8.4 15.3 5.6 12 3z"/><path d="M4 21h16"/>',
+  grp_runoff: '<path d="M3 6l18 12"/><path d="M6 12l2 1.5M11 15l2 1.5M16 18l2 1.5"/><path d="M5 4c1-.6 1.7-.6 2.6 0"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   placed: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'
 };
@@ -1617,6 +1620,10 @@ const CATS = [
   {id: 'def', name: 'Flood defences', short: 'Defences', cc: 'var(--c-def)', items: ['wall', 'embankment', 'barrier', 'gate', 'kerb', 'deepen', 'pump', 'culvup', 'daylight'],
    src: 'Environment Agency flood defence asset types, plus other engineered works'},
   {id: 'nfm', name: 'Natural flood management', short: 'Natural', cc: 'var(--c-nfm)', items: ['trees', 'wcross', 'wripar', 'wflood', 'hedge', 'soil', 'raf', 'gully', 'leaky', 'debris', 'beaver', 'reconnect', 'offline'],
+   groups: [   // the directory's own categories (EA Working with Natural Processes, 2024)
+     {id: 'river', name: 'River and floodplain management', short: 'River and floodplain', items: ['leaky', 'debris', 'beaver', 'reconnect', 'offline']},
+     {id: 'wood', name: 'Woodland management', short: 'Woodland', items: ['trees', 'wcross', 'wripar', 'wflood']},
+     {id: 'runoff', name: 'Run-off management', short: 'Run-off', items: ['hedge', 'soil', 'raf', 'gully']}],
    src: 'Environment Agency Working with Natural Processes evidence directory'},
   {id: 'suds', name: 'Sustainable drainage', short: 'Drainage', cc: 'var(--c-suds)', items: ['permeable', 'raingarden', 'swale', 'trench', 'greenroof', 'blueroof', 'butts', 'basin', 'pond', 'tank'],
    src: 'CIRIA SuDS Manual (C753)'},
@@ -1660,7 +1667,7 @@ let defLevel = 'root';                       // 'root', a kind's id, or 'placed'
 const tile = (attrs, cc, icon, label, extra = '') =>
   `<button type="button" class="deftile${attrs.includes('data-back') ? ' back' : ''}" style="--cc:${cc}" ${attrs.replace(' class-back', '')}>${SVG(icon)}<span>${label}</span>${extra}</button>`;
 function renderStrip(){
-  const c = CATS.find(x => x.id === defLevel), st = $('defStrip');
+  const st = $('defStrip');
   $('defList').hidden = defLevel !== 'placed';
   if(defLevel === 'root'){
     const n = MEAS.length;
@@ -1669,16 +1676,25 @@ function renderStrip(){
       + tile(`data-cat="placed" title="Defences placed in this area"`, 'var(--c-placed)', ICON.placed, 'Placed', n ? `<span class="badge">${n}</span>` : '');
     return;
   }
-  const back = tile(`data-back class-back title="Back to the kinds of defence"`, c ? c.cc : 'var(--c-placed)', ICON.back, c ? c.short : 'Placed');
+  // a kind with groups (third level): its groups first, then a group's measures; defLevel is 'kind' or 'kind/group'
+  const [kid, gid] = defLevel.split('/'), k_ = CATS.find(x => x.id === kid), grp = k_ && gid ? k_.groups.find(x => x.id === gid) : null;
+  const back = grp ? tile(`data-back="${kid}" class-back title="Back to ${k_.name}"`, k_.cc, ICON.back, grp.short)
+                   : tile(`data-back class-back title="Back to the kinds of defence"`, k_ ? k_.cc : 'var(--c-placed)', ICON.back, k_ ? k_.short : 'Placed');
   if(defLevel === 'placed'){ st.innerHTML = back + (MEAS.length ? '' : '<p class="defempty">Nothing placed yet.</p>'); return; }
-  st.innerHTML = back + (c.items.length ? c.items.map(t => tile(`data-add="${t}" aria-pressed="${!!draft && draft.type === t}" title="${MNAMES[t]}: ${MHELP[t]}"`,
-      c.cc, ICON[t], ILABEL[t])).join('') : `<p class="defempty">${c.empty}</p>`);
+  if(k_.groups && !grp){
+    st.innerHTML = back + k_.groups.map(g => { const m = MEAS.filter(x => g.items.includes(x.type)).length;
+      return tile(`data-cat="${kid}/${g.id}" title="${g.name}"`, k_.cc, ICON['grp_' + g.id], g.short, m ? `<span class="badge">${m}</span>` : ''); }).join('');
+    return;
+  }
+  const items = grp ? grp.items : k_.items;
+  st.innerHTML = back + (items.length ? items.map(t => tile(`data-add="${t}" aria-pressed="${!!draft && draft.type === t}" title="${MNAMES[t]}: ${MHELP[t]}"`,
+      k_.cc, ICON[t], ILABEL[t])).join('') : `<p class="defempty">${k_.empty}</p>`);
 }
 function goLevel(l){ if(draft) cancelDef(); defLevel = l; renderStrip(); const f = $('defStrip').querySelector('button'); if(f && l !== 'root') f.focus(); }
 renderStrip();
 $('defStrip').onclick = e => {
   const b = e.target.closest('button'); if(!b) return;
-  if(b.hasAttribute('data-back')) goLevel('root');
+  if(b.hasAttribute('data-back')) goLevel(b.dataset.back || 'root');
   else if(b.dataset.cat) goLevel(b.dataset.cat);
   else if(b.dataset.add){ if(draft && draft.type === b.dataset.add) cancelDef(); else startDef(b.dataset.add); }
 };
