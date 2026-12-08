@@ -227,3 +227,51 @@ def test_soil_management_retags_grass_not_paving_and_runs(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
     rpt = (tmp_path / "m.rpt").read_text()
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+
+
+@pytest.mark.engine
+def test_roof_measures_feed_the_downpipes_and_run(tmp_path, monkeypatch):
+    """Green roofs, blue roofs and water butts over different buildings: their downpipes get their own series,
+    less roof water enters during the storm, and the run's water balance closes."""
+    import json, core, areas
+    from pathlib import Path
+    A = areas.load("jesmond-vale")
+    meta = json.loads((Path(A["dir"]) / "cache" / "mesh_meta.json").read_text())
+    roofs = sorted(meta["roofs"], key=lambda r: -r["area"])[:3]
+    box = lambda r, d=6: [[r["x"] - d, r["y"] - d], [r["x"] + d, r["y"] - d], [r["x"] + d, r["y"] + d], [r["x"] - d, r["y"] + d]]
+    ms = [dict(type="greenroof", pts=box(roofs[0])), dict(type="blueroof", pts=box(roofs[1])), dict(type="butts", pts=box(roofs[2]), litres=2000)]
+    base = dict(depth=30, duration=60, profile="centre", sim=1.0, inflow="base", base_q=1)
+    q0, _ = core.validate(A, base); f0 = core.write_inp(A, q0, tmp_path / "b.inp", "b.h5")
+    q, _ = core.validate(A, dict(base, measures=ms, use_measures=True))
+    f1 = core.write_inp(A, q, tmp_path / "m.inp", "m.h5")
+    text = (tmp_path / "m.inp").read_text()
+    assert sum(f"FLOW G{r['id'].upper()} " in text for r in roofs) == 3
+    assert f1["v_roof_in"] < f0["v_roof_in"]
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(tmp_path / "m.inp"), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+
+
+@pytest.mark.engine
+def test_ponds_wetlands_and_trenches_run(tmp_path, monkeypatch):
+    """A retention pond, a wetland and an infiltration trench on open ground: their cells get their own groups,
+    and a rain run's water balance closes."""
+    import core, areas
+    A = areas.load("jesmond-vale")
+    q, _ = core.validate(A, dict(depth=0, duration=30, profile="centre", sim=1.0, inflow="base", base_q=1))
+    core.write_inp(A, q, tmp_path / "b.inp", "b.h5"); t0 = (tmp_path / "b.inp").read_text()
+    sec = lambda t, s: [l.split() for l in t.split(s)[1].split("[")[0].split("\n") if l.split()]
+    vx = [(float(r[0]), float(r[1])) for r in sec(t0, "[2D_VERTICES]")]; tri0 = sec(t0, "[2D_TRIANGLES]")
+    x, y = vx[int(next(r for r in tri0[len(tri0) // 2:] if r[5] == "green")[0])]
+    sq = lambda cx, cy, d=20: [[cx - d, cy - d], [cx + d, cy - d], [cx + d, cy + d], [cx - d, cy + d]]
+    ms = [dict(type="pond", kind="pond", pts=sq(x, y)), dict(type="pond", kind="wetland", pts=sq(x + 60, y)),
+          dict(type="trench", pts=[[x - 40, y - 50], [x + 40, y - 50]])]
+    q, _ = core.validate(A, dict(depth=30, duration=30, profile="centre", sim=1.0, inflow="base", base_q=1, measures=ms, use_measures=True))
+    inp = tmp_path / "m.inp"; core.write_inp(A, q, inp, "m.h5"); text = inp.read_text()
+    tags = {r[5] for r in sec(text, "[2D_TRIANGLES]")}
+    assert {"pond", "wetl", "trench"} <= tags and "wetl HORTON" in text
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0

@@ -116,8 +116,10 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "kerb": "Raised kerb", "deepen": "Channel deepening", "greenroof": "Green roofs",
                  "tank": "Storage tank", "pump": "Pump", "gate": "Flood gate", "leaky": "Leaky barrier",
                  "debris": "Woody debris dam", "reconnect": "Floodplain reconnection", "hedge": "Hedge or buffer strip",
-                 "soil": "Soil management"}
-AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil"}
+                 "soil": "Soil management", "blueroof": "Blue roofs", "butts": "Water butts",
+                 "pond": "Retention pond or wetland", "trench": "Infiltration trench"}
+AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond"}
+ROOF_TYPES = ("greenroof", "blueroof", "butts")      # measures that change what runs off the roofs they cover
 POINT_TYPES = {"tank", "pump"}                # a pump has two points: intake, then discharge (or one: out of the area)
 # land-cover tags given to cells covered by surface measures: Horton (max, min mm/h, decay 1/h) at "normal"
 # ground, Manning n. Indicative values for well-maintained features, scaled with the ground condition.
@@ -128,7 +130,12 @@ SUDS = {"perm": ((150, 40, 3), 0.015), "raing": ((200, 50, 3), 0.10), "swale": (
         "hedge": ((120, 25, 3), 0.10), "buffer": ((60, 10, 3), 0.05),
         # soil management (less compaction, more organic matter, cover crops): soaks up more than ordinary grass,
         # roughness as ordinary grass; assumed values, as above
-        "soil": ((45, 7, 3), 0.035)}
+        "soil": ((45, 7, 3), 0.035),
+        # retention ponds hold permanent water (barely any infiltration); wetlands as well, but with vegetation:
+        # Chow (1959) very weedy reaches, normal n 0.10. Infiltration trenches: gravel over native soil, assumed
+        # as rain gardens
+        "pond": ((0.1, 0.1, 1), 0.035), "wetl": ((0.1, 0.1, 1), 0.10), "trench": ((200, 50, 3), 0.03)}
+TRENCH_VOIDS = 0.3                     # share of a gravel trench's volume that holds water
 SOIL_SCALE = {"dry": 1.3, "normal": 1.0, "wet": 0.5}
 # Woody debris dams: wood packed into the channel down to the bed, modelled as a band of rough ground across the
 # channel and floodplain. Manning n by density, chosen within the 0.086-1.426 range calibrated for channel-spanning
@@ -164,6 +171,13 @@ def check_measures(A, ms):
         elif t == "kerb": c["height"] = lim("height", 0.2, 0.05, 0.5)
         elif t == "deepen": c["depth"] = lim("depth", 0.5, 0.1, 3.0)
         elif t == "greenroof": c["retention"] = lim("retention", 15.0, 5.0, 40.0)
+        elif t == "blueroof":       # storage (mm over the roof) and the outlet's release rate (mm/h); assumed defaults
+            c["storage"] = lim("storage", 50.0, 10.0, 150.0); c["release"] = lim("release", 5.0, 0.5, 30.0)
+        elif t == "pond":           # storage above the permanent water level
+            c["kind"] = m.get("kind") if m.get("kind") in ("pond", "wetland") else "pond"; c["depth"] = lim("depth", 1.0, 0.2, 3.0)
+        elif t == "trench":         # a gravel-filled trench: its depth and width
+            c["depth"] = lim("depth", 1.0, 0.3, 3.0); c["width"] = lim("width", 1.0, 0.5, 3.0)
+        elif t == "butts": c["litres"] = lim("litres", 200.0, 50.0, 5000.0)    # per building, empty at the start
         elif t in ("permeable", "trees"): pass
         elif t == "tank":
             c["volume"] = lim("volume", 500.0, 10.0, 50000.0); c["inflow"] = lim("inflow", 0.2, 0.01, 5.0); c["depth"] = lim("depth", 3.0, 1.0, 8.0)
@@ -206,7 +220,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
     for m in measures:
-        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil"):
+        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -229,7 +243,14 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
             near = d <= max(m["width"] / 2, H * 0.75)
             vz[near] = np.minimum(vz[near], ground[near] - m["depth"] * np.clip(1 - d[near] / (m["width"] / 2 + H), 0.3, 1))
             continue
-        if m["type"] == "basin":
+        if m["type"] == "trench":
+            # the water its gravel holds, spread over the band of model cells it lies in (a trench is narrower
+            # than a cell): the ground there lowered by depth x voids x width / band
+            g = LineString(m["pts"]); d = shapely.distance(g, pts); band = 2 * max(m["width"] / 2, H * 0.75)
+            near = d <= band / 2
+            vz[near] = np.minimum(vz[near], ground[near] - m["depth"] * TRENCH_VOIDS * m["width"] / band)
+            continue
+        if m["type"] in ("basin", "pond"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
             if not inside.any():
                 continue
@@ -624,21 +645,24 @@ def write_inp(A, q, path, h5name, est=None):
         ts = [f"QIN {day(int(m))} {hhmm(int(m) % 1440)} {v:.3f}" for m, v in zip(tq, qq)] + ts
     # roofs: one downpipe node per drain cell, fed by the rain series scaled to its roof area (mm/h x m2 -> m3/s)
     roof_ts = False
-    green_share = _green_roof_shares(A, q, meta, cache)       # drain id -> green roof area (m2)
-    groof = _green_roof_runoff(rain, q) if green_share else None
+    roofm = _roof_measures(A, q, meta, cache)                 # drain id -> [(measure, roof area m2, buildings)]
     for r_ in meta.get("roofs", []):
         if q["burst"] and list(q.get("burst_cell", [])) == r_["cell"]:
             continue                                         # that cell carries the burst main instead
         node = "O" + r_["id"].upper()
         nodes.append(f"{node} {r_['z']:.2f} FREE"); coords.append(f"{node} {r_['x']:.1f} {r_['y']:.1f}")
         f_ = 1.0 - q.get("green_roof_fraction", 0.0)
-        ga = min(green_share.get(r_["id"], 0.0), r_["area"])
-        if ga > 0:                                           # part green: its own series (m3/s)
+        parts = roofm.get(r_["id"], [])
+        if parts:                                            # green or blue roofs, or water butts: its own series (m3/s)
+            ga = min(sum(a for _, a, _ in parts), r_["area"])
             ordinary = (r_["area"] - ga) * f_ / 3.6e6
+            series = [(_roof_runoff(rain, m, a, nb), a) for m, a, nb in parts]
+            L = max(len(s_) for s_, _ in series)
             inflows.append(f'{node} FLOW G{r_["id"].upper()} "" 1.0 1.0')
             ts += [f"G{r_['id'].upper()} {day(k * STEP_MIN)} {hhmm(k * STEP_MIN % 1440)} "
-                   f"{(rain[k] if k < len(rain) else 0) * ordinary + groof[k] * ga / 3.6e6:.6f}" for k in range(len(groof))]
-            ts.append(f"G{r_['id'].upper()} {day(len(groof) * STEP_MIN)} {hhmm(len(groof) * STEP_MIN % 1440)} 0")
+                   f"{(rain[k] if k < len(rain) else 0) * ordinary + sum(s_[k] * a / 3.6e6 for s_, a in series if k < len(s_)):.6f}"
+                   for k in range(L)]
+            ts.append(f"G{r_['id'].upper()} {day(L * STEP_MIN)} {hhmm(L * STEP_MIN % 1440)} 0")
         else:
             inflows.append(f'{node} FLOW ROOFRAIN "" 1.0 {r_["area"] * f_ / 3.6e6:.8f}')
         nodemap.append(f"{r_['id']} {node} 0.65 4.0"); roof_ts = True
@@ -722,10 +746,9 @@ def write_inp(A, q, path, h5name, est=None):
     v_burst = q["burst_q"] * min(q["burst_dur"], max(end_m - q["burst_start"], 0)) * 60 if q["burst"] else 0.0
     roof_area = sum(r_["area"] for r_ in meta.get("roofs", []) if not (q["burst"] and list(q.get("burst_cell", [])) == r_["cell"]))
     v_roof = float(np.sum(rain) * STEP_MIN / 60 / 1000 * roof_area)       # mm/h steps -> m of rain x roof area
-    _gs = _green_roof_shares(A, q, meta, cache)
-    if _gs:
-        _gr = _green_roof_runoff(rain, q); ga_tot = sum(_gs.values())
-        v_roof -= float((np.sum(rain) - np.sum(_gr)) * STEP_MIN / 60 / 1000 * ga_tot)
+    for parts in _roof_measures(A, q, meta, cache).values():   # held on green or blue roofs or in butts at the end
+        for m, a, nb in parts:
+            v_roof -= float((np.sum(rain) - np.sum(_roof_runoff(rain, m, a, nb))) * STEP_MIN / 60 / 1000 * a)
     f = dict(rain=rain.round(2).tolist(), rain_step=STEP_MIN, q_t=tq.tolist(), q=qq.round(3).tolist(),
              burst_t=bt, burst_q=bq, report_step=rep, v_river_in=v_river, v_river_1d=v_river_1d, v_burst_in=v_burst, v_roof_in=v_roof,
              roof_area_m2=round(roof_area))
@@ -840,7 +863,7 @@ def _structures(A, q, lines, cache):
                     k = first.get((j, i))
                     if k is None or (j, i) in avoid: continue
                     if keep_clear is not None and keep_clear(X0 + (i + .5) * H, Y1 - (j + .5) * H): continue
-                    if tri[k][5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer", "soil"):
+                    if tri[k][5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer", "soil", "pond", "wetl", "trench"):
                         d = (j - j0) ** 2 + (i - i0) ** 2
                         if best is None or d < best[0]: best = (d, j, i)
             if best: return best[1], best[2]
@@ -997,7 +1020,8 @@ def _apply_surface_measures(A, q, lines, cache):
     unpaved ground only): retag the cells they cover (infiltration and
     roughness). Only ordinary ground is changed (not rivers, roof drains, inflows or the burst). Woody debris dams
     only raise the roughness, of river cells too."""
-    tagfor = {"permeable": "perm", "raingarden": "raing", "swale": "swale", "trees": "wood", "hedge": None, "soil": "soil"}
+    tagfor = {"permeable": "perm", "raingarden": "raing", "swale": "swale", "trees": "wood", "hedge": None, "soil": "soil",
+              "pond": None, "trench": "trench"}
     ms = [m for m in (q.get("measures") or []) if m["type"] in tagfor]
     dams = [m for m in (q.get("measures") or []) if m["type"] == "debris"]
     if not ms and not dams:
@@ -1010,10 +1034,10 @@ def _apply_surface_measures(A, q, lines, cache):
         n_ = DEBRIS_N[m["density"]]; cells = _measure_cells(A, m, (A["NY"], A["NX"]))
         for k in np.nonzero(cells[tsq[:, 0], tsq[:, 1]])[0]:
             parts = lines[t0 + k].split()
-            if len(parts) >= 6 and parts[5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer", "soil"):
+            if len(parts) >= 6 and parts[5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer", "soil", "pond", "wetl", "trench"):
                 parts[3] = f"{max(float(parts[3]), n_):.3f}"; lines[t0 + k] = " ".join(parts)
     for m in ms:
-        tag = tagfor[m["type"]] or m["kind"]; cells = _measure_cells(A, m, (A["NY"], A["NX"]))
+        tag = tagfor[m["type"]] or {"wetland": "wetl"}.get(m["kind"], m["kind"]); cells = _measure_cells(A, m, (A["NY"], A["NX"]))
         for k in np.nonzero(cells[tsq[:, 0], tsq[:, 1]])[0]:
             parts = lines[t0 + k].split()
             if len(parts) >= 6 and parts[5] in (("mixed", "green") if tag == "soil" else ("mixed", "green", "paved")):
@@ -1021,36 +1045,72 @@ def _apply_surface_measures(A, q, lines, cache):
     return used
 
 
-def _green_roof_shares(A, q, meta, cache):
-    """Drain id -> roof area (m2) of buildings selected as green roofs (cells of their footprint in the outline)."""
-    ms = [m for m in (q.get("measures") or []) if m["type"] == "greenroof"]
+def _roof_measures(A, q, meta, cache):
+    """Drain id -> [(measure, roof area m2, buildings)] for green roofs, blue roofs and water butts: the buildings
+    whose footprint cells lie in the measure's outline. A building takes the first such measure drawn over it."""
+    ms = [m for m in (q.get("measures") or []) if m["type"] in ROOF_TYPES]
     p = cache / "roof_grp.npy"
     if not ms or not p.exists():
         return {}
     grp = np.load(p); H = A["H"]
-    sel = np.zeros(grp.shape, bool)
-    for m in ms: sel |= _measure_cells(A, m, grp.shape)
-    green_gids = set(np.unique(grp[sel & (grp > 0)]).tolist())
-    if not green_gids:
-        return {}
     cnt = {int(g): int(n) for g, n in zip(*np.unique(grp[grp > 0], return_counts=True))}
-    return {r_["id"]: float(sum(cnt.get(g, 0) for g in r_.get("gids", []) if g in green_gids) * H * H)
-            for r_ in meta.get("roofs", []) if any(g in green_gids for g in r_.get("gids", []))}
+    out, claimed = {}, set()
+    for m in ms:
+        sel = _measure_cells(A, m, grp.shape)
+        gids = set(np.unique(grp[sel & (grp > 0)]).tolist()) - claimed; claimed |= gids
+        for r_ in meta.get("roofs", []):
+            gin = [g for g in r_.get("gids", []) if g in gids]
+            if gin:
+                out.setdefault(r_["id"], []).append((m, float(sum(cnt.get(g, 0) for g in gin) * H * H), len(gin)))
+    return out
 
 
-def _green_roof_runoff(rain, q):
-    """Runoff from a green roof (mm/h per step): the substrate retains the first `retention` mm, and what drains
-    is delayed through a linear store (time constant 30 minutes). Indicative extensive green roof."""
-    ms = [m for m in (q.get("measures") or []) if m["type"] == "greenroof"]
-    ret = max(m.get("retention", 15.0) for m in ms) if ms else 15.0
-    dt = STEP_MIN / 60.0; k = 0.5                                  # hours
-    store, slow, out = 0.0, 0.0, []
+def _green_roof_shares(A, q, meta, cache):
+    """Drain id -> roof area (m2) under green roofs."""
+    return {k: sum(a for m, a, _ in v if m["type"] == "greenroof") for k, v in _roof_measures(A, q, meta, cache).items()
+            if any(m["type"] == "greenroof" for m, _, _ in v)}
+
+
+def _roof_runoff(rain, m, area=None, nb=1):
+    """Runoff (mm/h per step) from roofs under a roof measure, from the rain (mm/h per step):
+    green roofs: the substrate retains the first `retention` mm; what drains is delayed through a linear store
+      (time constant 30 minutes). Indicative extensive green roof.
+    blue roofs: water is held up to `storage` mm and let out at no more than `release` mm/h through a restricted
+      outlet; above that it overflows at once. All of it is released in the end.
+    water butts: `litres` per building, empty at the start, fill first (litres x buildings / roof area mm); once
+      full the rest runs off as usual. What they hold stays in them during the event."""
+    dt = STEP_MIN / 60.0; out = []
+    t = m["type"]
+    if t == "blueroof":
+        S, qmax = m.get("storage", 50.0), m.get("release", 5.0)
+        tail = int(min(np.ceil(S / qmax / dt), 24 * 60 / STEP_MIN))      # long enough to empty, at most a day
+        store = 0.0
+        for r in list(rain) + [0.0] * tail:
+            store += r * dt; q_ = min(store, qmax * dt); store -= q_
+            over = max(0.0, store - S); store -= over
+            out.append((q_ + over) / dt)
+        return np.array(out)
+    if t == "butts":
+        R = m.get("litres", 200.0) * nb / max(area or 1.0, 1.0)            # litres per m2 of roof = mm
+        store = 0.0
+        for r in rain:
+            store += r * dt; spill = max(0.0, store - R); store -= spill
+            out.append(spill / dt)
+        return np.array(out)
+    ret = m.get("retention", 15.0); k = 0.5                                  # green roof; hours
+    store, slow = 0.0, 0.0
     for r in list(rain) + [0.0] * 12:                              # an hour of tail after the rain
         store += r * dt
         spill = max(0.0, store - ret); store -= spill
         slow += spill; q_ = slow * (1 - np.exp(-dt / k)); slow -= q_
         out.append(q_ / dt)
     return np.array(out)
+
+
+def _green_roof_runoff(rain, q):
+    """Runoff from green roofs (mm/h per step), with the largest retention among the green roofs drawn."""
+    ms = [m for m in (q.get("measures") or []) if m["type"] == "greenroof"]
+    return _roof_runoff(rain, dict(type="greenroof", retention=max(m.get("retention", 15.0) for m in ms) if ms else 15.0))
 
 
 
@@ -1300,7 +1360,7 @@ def postprocess(A, h5path, q, forcing, runtime_s):
     # a 15 m margin also covers unmapped foreshore and quay-wall cells along tidal rivers
     is_tyne = ndimage.binary_dilation(is_tyne | is_water, iterations=max(1, round(15 / H))) if (is_tyne.any() or is_water.any()) else is_tyne
     # user storage basins hold water on purpose: not counted as flooding either
-    basins = [mm_ for mm_ in (q.get("measures") or []) if mm_["type"] == "basin"]
+    basins = [mm_ for mm_ in (q.get("measures") or []) if mm_["type"] in ("basin", "pond")]
     if basins:
         from rasterio import features as _f
         from rasterio.transform import from_origin as _fo

@@ -226,3 +226,38 @@ def test_soil_management_soaks_up_more_than_grass_and_keeps_levels():
     assert np.allclose(core.apply_measures(dict(H=5.0), xy, z.copy(), [m]), z)
     for soil in ("dry", "normal", "wet"):
         assert core.SUDS["soil"][0][0] > core.SOILS[soil][0][0]          # more than ordinary grass soaks up
+
+
+def test_blue_roof_holds_and_releases_slowly():
+    dt = core.STEP_MIN / 60
+    m = dict(type="blueroof", storage=50, release=5)
+    out = core._roof_runoff([60.0] * 6, m)                           # 30 mm in half an hour
+    assert out.max() <= 5.0 + 1e-9                                  # never faster than the outlet
+    assert out.sum() * dt == pytest.approx(30.0, rel=1e-6)           # all of it released in the end
+    big = core._roof_runoff([120.0] * 36, m)                         # 360 mm: the store overflows
+    assert big.max() > 5.0 and big.sum() * dt == pytest.approx(360.0, rel=1e-6)
+
+
+def test_water_butts_fill_first():
+    dt = core.STEP_MIN / 60
+    m = dict(type="butts", litres=200)
+    out = core._roof_runoff([12.0] * 12, m, area=100.0, nb=1)        # 12 mm on 100 m2; butt holds 200 L = 2 mm
+    assert out.sum() * dt == pytest.approx(10.0)
+    assert out[:2].sum() == pytest.approx(0.0, abs=1e-9)             # nothing runs off until the butt is full
+    assert core._roof_runoff([1.0] * 12, m, area=100.0, nb=1).sum() == 0
+
+
+def test_pond_and_trench_levels():
+    """A pond is dug like a basin (level floor, `depth` below where it would spill); a trench lowers its band by
+    the water its gravel holds, spread over the band."""
+    import numpy as np, core
+    A = dict(H=5.0, poly_bng=[[-50, -50], [60, -50], [60, 50], [-50, 50]])
+    pond, tr = core.check_measures(A, [dict(type="pond", kind="marsh", depth=1.0, pts=[[0, 0], [20, 0], [20, 20], [0, 20]]),
+                                       dict(type="trench", pts=[[-40, -30], [40, -30]], depth=2.0, width=1.0)])
+    assert pond["kind"] == "pond" and (tr["depth"], tr["width"]) == (2.0, 1.0)
+    xy = np.array([[10, 10], [5, 5], [10, 22], [0, -30], [0, -40]], float)
+    z = np.array([10.0, 10.5, 10.2, 9.0, 9.0])
+    vz = core.apply_measures(dict(H=5.0), xy, z.copy(), [pond, tr])
+    assert np.allclose(vz[:2], 10.2 - 1.0)                              # floor 1 m below the spill (10.2)
+    band = 2 * max(0.5, 5.0 * 0.75)
+    assert vz[3] == pytest.approx(9.0 - 2.0 * core.TRENCH_VOIDS * 1.0 / band) and vz[4] == 9.0

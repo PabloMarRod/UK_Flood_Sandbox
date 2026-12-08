@@ -321,8 +321,9 @@ window.V3 = (() => {
   // user-placed defences (local coordinates), plus the one being drawn
   const MCOL = {wall: 0xc8742a, barrier: 0xe0b040, embankment: 0x8a7a4a, basin: 0x41606e, kerb: 0x8d8d8d, deepen: 0x2f6f9a,
                 permeable: 0xd4a83a, raingarden: 0x3f9a4a, swale: 0x2f9f9a, trees: 0x2f6f2f, greenroof: 0x7fc04a,
-                tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e, leaky: 0x7a5230, debris: 0x5e4426, reconnect: 0xc99a4b, hedge: 0x3f6b2a, buffer: 0x9cc56a, soil: 0x8a6a3a};
-  const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil']);
+                tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e, leaky: 0x7a5230, debris: 0x5e4426, reconnect: 0xc99a4b, hedge: 0x3f6b2a, buffer: 0x9cc56a, soil: 0x8a6a3a,
+                blueroof: 0x4a7fc0, butts: 0x5a6f8a, pond: 0x2c7fa8, trench: 0x8c8c6a};
+  const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond']);
   function drawMeasures(list, draft) {
     if (!root) return;
     if (mGroup) root.remove(mGroup);
@@ -391,6 +392,7 @@ window.V3 = (() => {
         }
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); geo.computeVertexNormals();
         mGroup.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color: MCOL.leaky, side: THREE.DoubleSide})));
+      } else if (m.type === 'trench') { strip(m.pts, 0.1, MCOL.trench, 0.9, Math.max(m.width, 1));   // gravel at the surface
       } else if (m.type === 'hedge') {                              // a hedge as a green wall, a buffer strip as a band
         if (m.kind === 'buffer') strip(m.pts, 0.15, MCOL.buffer, 0.85, m.width); else strip(m.pts, 1.5, MCOL.hedge, 1);
       } else if (m.type === 'reconnect') { strip(m.pts, 0.25, MCOL.reconnect, 0.8, m.width);  // the lowered stretch of bank
