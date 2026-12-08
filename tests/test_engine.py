@@ -280,7 +280,7 @@ def test_ponds_wetlands_and_trenches_run(tmp_path, monkeypatch):
 @pytest.mark.engine
 def test_culvert_upsizing_and_de_culverting(tmp_path, monkeypatch):
     """A small culvert under an embankment holds the river back; upsizing it (a click near it) passes more, and
-    de-culverting removes the pipe and cuts an open channel through the embankment that carries the river."""
+    de-culverting removes the pipe for an open stream of its own width (1D) beneath a one-cell cut in the embankment."""
     import re, json, shutil, copy, numpy as np, h5py, core, areas
     import openswmm.engine as eng
     base = areas.load("jesmond-vale"); d = tmp_path / "area"; shutil.copytree(base["dir"], d)
@@ -305,9 +305,10 @@ def test_culvert_upsizing_and_de_culverting(tmp_path, monkeypatch):
         return text, (flow[0] if flow else None), err, downstream
     t_small, q_small, e_small, dn_small = run([])
     t_big, q_big, e_big, dn_big = run([dict(type="culvup", pts=[[mid[0] + 5, mid[1]]], shape="box", width=3, height=2)])
-    t_open, q_open, e_open, dn_open = run([dict(type="daylight", pts=[mid], width=6)])
+    t_open, q_open, e_open, dn_open = run([dict(type="daylight", pts=[mid], width=2, depth=1.0)])
     assert "CIRCULAR 0.500" in t_small and "RECT_CLOSED 2.000 3.000" in t_big
     assert q_big > 2 * q_small and max(e_small, e_big, e_open) < 1.0
     assert q_open is None and "CV0 " not in t_open                         # no pipe any more
+    assert "RECT_OPEN 1.000 2.000" in t_open                                # the stream at its own width, open
     assert dn_open > dn_small                                               # the open channel carries the river on
     print("FLOWS", q_small, q_big, "downstream depth", dn_small, dn_big, dn_open)

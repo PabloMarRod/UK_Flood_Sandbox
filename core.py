@@ -197,7 +197,8 @@ def check_measures(A, ms):
         elif t == "culvup":         # the culvert's new size
             c["shape"] = m.get("shape") if m.get("shape") in ("circular", "box") else "box"
             c["width"] = lim("width", 2.0, 0.3, 10.0); c["height"] = lim("height", 1.5, 0.3, 6.0)
-        elif t == "daylight": c["width"] = lim("width", 4.0, 1.0, 30.0)          # the open channel's width
+        elif t == "daylight":       # the open stream's real width and bank height above its bed
+            c["width"] = lim("width", 2.0, 0.5, 20.0); c["depth"] = lim("depth", 1.0, 0.3, 5.0)
         elif t == "recover": c["reduction"] = lim("reduction", 30.0, 0.0, 80.0)          # % less damage once water is in
         elif t == "butts": c["litres"] = lim("litres", 200.0, 50.0, 5000.0)    # per building, empty at the start
         elif t in ("permeable", "trees"): pass
@@ -302,7 +303,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
         cl = culvert_list(A)
         for m in dls:
             c = nearest_culvert(A, m["pts"][0], cl)
-            if c: vz = daylight(vxy, vz, ground, c, m["width"], H)
+            if c: vz = daylight(vxy, vz, ground, c, m, H, A["X0"], A["Y1"])
     if is_tidal_vertex is not None:
         vz[is_tidal_vertex] = ground[is_tidal_vertex]
     return vz
@@ -324,21 +325,36 @@ def nearest_culvert(A, pt, cl=None):
     return best[1] if best and best[0] <= CULVERT_REACH else None
 
 
-def daylight(vxy, vz, ground, c, width, H):
-    """De-culverting: an open channel cut along a culvert's route, its bed falling evenly from the ground at the
-    upstream end to the ground at the downstream end (the culvert's ends are where the stream comes out)."""
+DAYLIGHT_N = 0.035   # Manning n of the opened stream: between Chow's clean straight (0.030) and clean winding (0.040)
+
+
+def daylight_route(c, ground_at, H):
+    """Stream bed at each end of a culvert's route: the lowest ground within 1.5 cells (where the stream comes out)."""
+    return ground_at(c["pts"][0], 1.5 * H), ground_at(c["pts"][-1], 1.5 * H)
+
+
+def daylight(vxy, vz, ground, c, m, H, X0, Y1):
+    """De-culverting, on the surface: every cell the route passes through (a channel one cell wide, whatever the
+    cell size) brought down to the top of the new stream's banks, bed + depth, the bed falling evenly from one end
+    to the other. The stream itself, at its real width, is a 1D open channel beneath (_structures)."""
     import shapely
     from shapely.geometry import LineString
-    g = LineString(c["pts"]); pts = shapely.points(vxy)
-    # at least a cell either side of the line, so whole cells get the bed (a one-vertex slot carries nothing)
-    d = shapely.distance(g, pts); near = d <= max(width / 2, H * 1.05)
-    if not near.any(): return vz
-    def end_bed(p):                                          # the stream bed where it comes out: lowest ground nearby
+    g = LineString(c["pts"])
+    def ground_at(p, r):
         r2 = ((vxy - np.asarray(p)) ** 2).sum(1)
-        return float(ground[r2 <= (1.5 * H) ** 2].min()) if (r2 <= (1.5 * H) ** 2).any() else float(ground[np.argmin(r2)])
-    zu, zd = end_bed(c["pts"][0]), end_bed(c["pts"][-1])
-    s_ = shapely.line_locate_point(g, pts[near], normalized=True)
-    vz[near] = np.minimum(vz[near], zu + (zd - zu) * s_)
+        return float(ground[r2 <= r * r].min()) if (r2 <= r * r).any() else float(ground[np.argmin(r2)])
+    zu, zd = daylight_route(c, ground_at, H)
+    cells = set()
+    for f in np.linspace(0, 1, max(2, int(g.length / (H / 4)) + 1)):
+        p = g.interpolate(f, normalized=True); cells.add((int((Y1 - p.y) // H), int((p.x - X0) // H)))
+    jv = np.floor((Y1 - vxy[:, 1]) / H + 1e-6).astype(int); iv = np.floor((vxy[:, 0] - X0) / H + 1e-6).astype(int)
+    near = np.zeros(len(vxy), bool)
+    for dj in (0, -1):                                       # a vertex is a corner of the cells to its south-east..
+        for di in (0, -1):
+            near |= np.array([(a + dj, b + di) in cells for a, b in zip(jv, iv)])
+    if not near.any(): return vz
+    s_ = shapely.line_locate_point(g, shapely.points(vxy[near]), normalized=True)
+    vz[near] = np.minimum(vz[near], zu + (zd - zu) * s_ + m["depth"])
     return vz
 
 
@@ -942,17 +958,44 @@ def _structures(A, q, lines, cache):
     # Culverts: a pipe between a chamber at each end, each chamber topped at its cell's ground and deep enough for the
     # pipe to fit beneath, with the cell-chamber exchange area matched to the pipe's opening (as for gates).
     b = min(max(q.get("blockage", 0), 0), 95) / 100
-    resize, opened = {}, set()                              # culvert upsizing and de-culverting in this scenario
+    resize, opened = {}, {}                                 # culvert upsizing and de-culverting in this scenario
     for m in (q.get("measures") or []):
         if m["type"] in ("culvup", "daylight"):
             c = nearest_culvert(A, m["pts"][0], cl)
             if c and m["type"] == "culvup": resize[c["id"]] = (m["shape"], m["width"], m["height"] if m["shape"] == "box" else m["width"])
-            elif c: opened.add(c["id"])
+            elif c: opened[c["id"]] = m
     for k, c in enumerate(cl):
         shp, w, h, src = culvert_size(c, A.get("culverts_user"))
-        if c["id"] in opened:                               # now an open channel on the surface
+        if c["id"] in opened:
+            # de-culverted: an open channel of the stream's real width (narrower than a cell, so 1D), from bed to
+            # bank top, with a node every two cells along the route coupled to its cell; water over the banks
+            # spreads on the surface, which daylight() brought down to the bank tops
+            dm = opened[c["id"]]; ln = LineString(c["pts"]); L = ln.length
+            nn = max(2, int(L / (2 * H)) + 1); nodes = []
+            for kk_ in range(nn):
+                p = ln.interpolate(kk_ / (nn - 1), normalized=True)
+                cc = free_cell(p.x, p.y, taken)
+                if cc is None or (nodes and cc == nodes[-1][1]): continue
+                nodes.append((f"DL{k}_{len(nodes)}", cc))
+            if len(nodes) >= 2:
+                zb = [zcell(*nodes[0][1]) - dm["depth"], zcell(*nodes[-1][1]) - dm["depth"]]     # cells sit at bank level
+                invs = []
+                for q_, (nm, cc) in enumerate(nodes):
+                    inv = zb[0] + (zb[1] - zb[0]) * q_ / (len(nodes) - 1); zt = zcell(*cc); invs.append(inv)
+                    # storage nodes the size of a cell (as the culvert chambers) damp the exchange with the surface
+                    out["storage"].append(f"{nm} {inv:.3f} {max(0.3, zt - inv):.3f} 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0")
+                    # coupled to the surface at its ends, with the exchange matched to the channel's section (as the
+                    # culvert chambers); coupling along the way too made the 1D-2D exchange oscillate (tested)
+                    if q_ in (0, len(nodes) - 1): link(f"dl{k}_{q_}", *cc, nm, dm["width"] * dm["depth"])
+                    else: taken.add(cc); out["coords"].append(f"{nm} {X0 + (cc[1] + .5) * H:.1f} {Y1 - (cc[0] + .5) * H:.1f}")
+                for q_ in range(len(nodes) - 1):
+                    (a_, ca), (b_, cb) = nodes[q_], nodes[q_ + 1]
+                    seg = max(H, ((ca[0] - cb[0]) ** 2 + (ca[1] - cb[1]) ** 2) ** 0.5 * H)
+                    out["conduits"].append(f"DC{k}_{q_} {a_} {b_} {seg:.1f} {DAYLIGHT_N} {invs[q_]:.3f} {invs[q_ + 1]:.3f} 0 0")   # elevations
+                    out["xsections"].append(f"DC{k}_{q_} RECT_OPEN {dm['depth']:.3f} {dm['width']:.3f} 0 0 1")
             out["culverts"].append(dict(id=c["id"], name=c["name"], shape=shp, width=w, height=h, source="opened up in this scenario",
-                                        modelled=False, opened=True)); continue
+                                        modelled=False, opened=True, channel=dict(width=dm["width"], depth=dm["depth"], nodes=len(nodes))))
+            continue
         if c["id"] in resize: (shp, w, h), src = resize[c["id"]], "upsized in this scenario"
         up = free_cell(*c["pts"][0], taken); dn = free_cell(*c["pts"][-1], taken | ({up} if up else set()))
         if not up or not dn or up == dn:

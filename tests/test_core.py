@@ -286,4 +286,4 @@ def test_culvert_measures_pick_the_nearest_culvert():
     A = dict(H=5.0, poly_bng=[[-50, -50], [160, -50], [160, 150], [-50, 150]])
     up, dl = core.check_measures(A, [dict(type="culvup", pts=[[20, 10]], shape="oval", width=20),
                                      dict(type="daylight", pts=[[20, 10]])])
-    assert (up["shape"], up["width"], up["height"]) == ("box", 10.0, 1.5) and dl["width"] == 4.0
+    assert (up["shape"], up["width"], up["height"]) == ("box", 10.0, 1.5) and (dl["width"], dl["depth"]) == (2.0, 1.0)

@@ -1549,7 +1549,7 @@ function sizeText(m){
       m.window_guard ? `window guards to ${m.window_guard} m` : '', m.airbrick_covers ? 'airbrick covers' : '', m.wall_sealant ? 'wall sealant' : '',
       m.pump_lps ? `sump pump ${m.pump_lps} L/s` : '', m.nrv ? 'non-return valves' : '',
       Object.keys(m.door_fits || {}).length ? `${Object.keys(m.door_fits).length} door${Object.keys(m.door_fits).length > 1 ? 's' : ''} fitted on their own` : ''].filter(Boolean).join(', ') || 'nothing fitted'; },
-    culvup: () => `nearest culvert made ${m.shape} ${m.width}${m.shape === 'box' ? ` × ${m.height}` : ''} m`, daylight: () => `nearest culvert opened, ${m.width} m wide`,
+    culvup: () => `nearest culvert made ${m.shape} ${m.width}${m.shape === 'box' ? ` × ${m.height}` : ''} m`, daylight: () => `nearest culvert opened: a stream ${m.width} m wide, banks ${m.depth} m high`,
     resist: () => `buildings in ${a()}, keep water out to ${m.height} m`, recover: () => `buildings in ${a()}, ${m.reduction}% less damage once water is in`,
     pond: () => `${a()}, ${m.kind}, stores ${m.depth} m above its water`, trench: () => `${l()}, ${m.width} m wide, ${m.depth} m deep`, greenroof: () => `buildings in ${a()}, holds ${m.retention} mm`, swale: () => `${l()}, ${m.width} m wide, ${m.depth} m deep`,
     kerb: () => `${l()}, ${m.height} m high`, embankment: () => `${l()}, ${m.height} m high, ${m.width} m wide`,
@@ -1624,7 +1624,7 @@ const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with 
   basin: 'A hollow that stores water during the storm.',
   resist: 'Flood doors, door guards, airbrick covers and non-return valves on the buildings in the area: no damage while the water outside stays below their height (at most 0.6 m, as the Environment Agency advises); above it, water gets in. On a 3D or scanned building, its doors get barriers that high.',
   culvup: 'Replaces the culvert nearest where you click with a bigger one, of the shape and size you set.',
-  daylight: 'Opens up the culvert nearest where you click: the pipe goes and an open channel is cut along its route, its bed falling evenly from one end to the other.',
+  daylight: 'Opens up the culvert nearest where you click: the pipe goes for an open stream of the width and bank height you set, its bed falling evenly from one end to the other. The stream is modelled at its real width; the ground over the old culvert comes down to the bank tops, one cell wide.',
   pfrbld: 'For one building added from an IFC model or a scan: record its survey (airbricks, walls, drains) and fit measures to each way water gets in: flood doors or guards (each door on its own if needed), window guards, airbrick covers, wall sealant, non-return valves and a sump pump. Drains back up only where a sewer network has been imported.',
   recover: 'Resilient repairs (tiled floors, lime plaster, raised sockets) on the buildings in the area: less damage once water gets in. The reduction is your own estimate.',
   blueroof: 'Roofs that hold rainwater and let it out slowly through a restricted outlet, overflowing when full.',
@@ -1726,7 +1726,7 @@ function startDef(type){
   if(type === 'pfrbld') return openBuildingPFR();
   const defaults = {wall:{height:1.0}, barrier:{height:0.8}, embankment:{height:1.5, width:10}, basin:{depth:1.5, bund:0},
     kerb:{height:0.2}, deepen:{depth:0.5}, permeable:{}, raingarden:{depth:0.2}, swale:{width:4, depth:0.3}, trees:{}, greenroof:{retention:15},
-    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}, resist:{height:0.6}, recover:{reduction:30}, culvup:{shape:'box', width:2, height:1.5}, daylight:{width:6}};
+    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}, resist:{height:0.6}, recover:{reduction:30}, culvup:{shape:'box', width:2, height:1.5}, daylight:{width:2, depth:1}};
   draft = {type, name: MNAMES[type] + ' ' + (MEAS.filter(m => m.type === type).length + 1), pts: [], ...defaults[type]};
   renderStrip();
   const f = (k, lbl, mn, mx, st) => `<label>${lbl}<input class="num" type="number" data-p="${k}" value="${draft[k]}" min="${mn}" max="${mx}" step="${st}"></label>`;
@@ -1740,7 +1740,7 @@ function startDef(type){
     trench: f('depth', 'Depth (m)', 0.3, 3, 0.1) + f('width', 'Width (m)', 0.5, 3, 0.1),
     culvup: `<label>Shape<select data-p="shape"><option value="box">box</option><option value="circular">circular</option></select></label>`
             + f('width', 'Width or diameter (m)', 0.3, 10, 0.1) + f('height', 'Height (box, m)', 0.3, 6, 0.1),
-    daylight: f('width', 'Channel width (m)', 1, 30, 1),
+    daylight: f('width', 'Stream width (m)', 0.5, 20, 0.5) + f('depth', 'Bank height (m)', 0.3, 5, 0.1),
     resist: f('height', 'Keeps water out to (m)', 0.1, 0.6, 0.05), recover: f('reduction', 'Less damage once in (%)', 0, 80, 5),
     tank: f('volume', 'Volume (m³)', 10, 50000, 50) + f('inflow', 'Max inflow (m³/s)', 0.01, 5, 0.05),
     pump: f('rate', 'Rate (m³/s)', 0.01, 10, 0.05) + f('start', 'Starts at depth (m)', 0.05, 2, 0.05),
