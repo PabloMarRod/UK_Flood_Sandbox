@@ -114,13 +114,18 @@ def _cdf(profile, x):
 MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "Demountable barrier", "basin": "Storage basin",
                  "permeable": "Permeable surface", "raingarden": "Rain garden", "swale": "Swale", "trees": "Tree planting",
                  "kerb": "Raised kerb", "deepen": "Channel deepening", "greenroof": "Green roofs",
-                 "tank": "Storage tank", "pump": "Pump", "gate": "Flood gate", "leaky": "Leaky barrier"}
+                 "tank": "Storage tank", "pump": "Pump", "gate": "Flood gate", "leaky": "Leaky barrier",
+                 "debris": "Woody debris dam"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof"}
 POINT_TYPES = {"tank", "pump"}                # a pump has two points: intake, then discharge (or one: out of the area)
 # land-cover tags given to cells covered by surface measures: Horton (max, min mm/h, decay 1/h) at "normal"
 # ground, Manning n. Indicative values for well-maintained features, scaled with the ground condition.
 SUDS = {"perm": ((150, 40, 3), 0.015), "raing": ((200, 50, 3), 0.10), "swale": ((100, 20, 3), 0.06), "wood": ((120, 25, 3), 0.12)}
 SOIL_SCALE = {"dry": 1.3, "normal": 1.0, "wet": 0.5}
+# Woody debris dams: wood packed into the channel down to the bed, modelled as a band of rough ground across the
+# channel and floodplain. Manning n by density, chosen within the 0.086-1.426 range calibrated for channel-spanning
+# barriers in HEC-RAS (judgement within that range, not a calibration of their own).
+DEBRIS_N = {"loose": 0.15, "medium": 0.4, "dense": 0.8}
 
 
 def check_measures(A, ms):
@@ -162,6 +167,9 @@ def check_measures(A, ms):
             # bank top. above: top above the lower bank (m); gap: opening under it (m), 0 = half the bank height
             c["above"] = lim("above", 0.3, 0.0, 1.0)
             c["gap"] = lim("gap", 0.0, 0.0, 1.5) if m.get("gap") not in (None, "") else 0.0
+        elif t == "debris":
+            c["density"] = m.get("density") if m.get("density") in DEBRIS_N else "medium"
+            c["width"] = lim("width", 5.0, 2.0, 20.0)                      # length along the stream (m)
         elif t == "gate":
             c["height"] = lim("height", 1.2, 0.2, 6.0)
             c["mode"] = m.get("mode") if m.get("mode") in ("time", "level", "open", "closed") else "time"
@@ -185,7 +193,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
     for m in measures:
-        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump"):
+        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -963,14 +971,23 @@ def _measure_cells(A, m, shape):
 
 def _apply_surface_measures(A, q, lines, cache):
     """Permeable surfaces, rain gardens, swales and tree planting: retag the cells they cover (infiltration and
-    roughness). Only ordinary ground is changed (not rivers, roof drains, inflows or the burst)."""
+    roughness). Only ordinary ground is changed (not rivers, roof drains, inflows or the burst). Woody debris dams
+    only raise the roughness, of river cells too."""
     tagfor = {"permeable": "perm", "raingarden": "raing", "swale": "swale", "trees": "wood"}
     ms = [m for m in (q.get("measures") or []) if m["type"] in tagfor]
-    if not ms:
+    dams = [m for m in (q.get("measures") or []) if m["type"] == "debris"]
+    if not ms and not dams:
         return set()
     tsq = np.load(cache / "mesh.npz")["tsq"]
     t0 = lines.index("[2D_TRIANGLES]") + 1
     used = set()
+    # debris dams: rougher channel and banks under the band (infiltration unchanged, river cells included)
+    for m in dams:
+        n_ = DEBRIS_N[m["density"]]; cells = _measure_cells(A, m, (A["NY"], A["NX"]))
+        for k in np.nonzero(cells[tsq[:, 0], tsq[:, 1]])[0]:
+            parts = lines[t0 + k].split()
+            if len(parts) >= 6 and parts[5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood"):
+                parts[3] = f"{max(float(parts[3]), n_):.3f}"; lines[t0 + k] = " ".join(parts)
     for m in ms:
         tag = tagfor[m["type"]]; cells = _measure_cells(A, m, (A["NY"], A["NX"]))
         for k in np.nonzero(cells[tsq[:, 0], tsq[:, 1]])[0]:

@@ -212,6 +212,7 @@ label.chk.big{font-size:14px;color:var(--ink)}
 .defparams:empty{display:none}
 .defparams label{display:flex;align-items:center;gap:6px;color:var(--muted)}
 .defparams .num{width:84px;padding:4px 6px;font-size:13px}
+.defparams select{padding:4px 6px;font:inherit;font-size:13px;color:var(--ink);border:1px solid var(--line);border-radius:6px;background:#fff}
 .defhint{font-size:12px;color:#8e3b46;margin-top:6px;line-height:1.4}
 .defhint:empty{display:none}
 .defbar .deflist{max-height:220px;overflow:auto;margin:8px 0 0}
@@ -1527,10 +1528,10 @@ async function busyNotice(){
 let MEAS = [], draft = null;
 const MNAMES = {wall:'Flood wall', embankment:'Embankment', barrier:'Demountable barrier', basin:'Storage basin', kerb:'Raised kerb',
   deepen:'Channel deepening', permeable:'Permeable surface', raingarden:'Rain garden', swale:'Swale', trees:'Tree planting', greenroof:'Green roofs',
-  tank:'Storage tank', pump:'Pump', gate:'Flood gate', leaky:'Leaky barrier'};
+  tank:'Storage tank', pump:'Pump', gate:'Flood gate', leaky:'Leaky barrier', debris:'Woody debris dam'};
 const MSW = {wall:'#c8742a', barrier:'#e0b040', embankment:'#8a7a4a', basin:'#41606e', kerb:'#8d8d8d', deepen:'#2f6f9a',
   permeable:'#d4a83a', raingarden:'#3f9a4a', swale:'#2f9f9a', trees:'#2f6f2f', greenroof:'#7fc04a',
-  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230'};
+  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426'};
 const AREAT = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof']);
 const toBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, z]) => [g.X0 + x, g.Y1 - z])}; };
 const fromBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, y]) => [x - g.X0, g.Y1 - y])}; };
@@ -1543,6 +1544,7 @@ function sizeText(m){
     kerb: () => `${l()}, ${m.height} m high`, embankment: () => `${l()}, ${m.height} m high, ${m.width} m wide`,
     tank: () => `${(+m.volume).toLocaleString()} m³, takes up to ${m.inflow} m³/s`,
     pump: () => `${m.rate} m³/s, starts at ${m.start} m` + (m.pts.length > 1 ? ', to another spot' : ', out of the area'),
+    debris: () => `${l()}, ${m.density} wood, ${m.width} m along the stream`,
     leaky: () => `${l()}, top ${m.above} m above the banks, gap ${m.gap ? m.gap + ' m' : 'half the bank height'}`,
     gate: () => `${l()}, ${m.height} m high, ` + ({time: `closes at ${m.close_min} min`, level: `closes when water is ${m.close_level} m deep`, open: 'left open', closed: 'closed throughout'})[m.mode]};
   return (T[m.type] || (() => `${l()}, ${m.height} m high`))();
@@ -1570,13 +1572,14 @@ const ICON = {
   basin: '<path d="M2 8h3l3 9h8l3-9h3"/><path d="M6.5 13h11"/><path d="M8.5 15.5h7"/>',
   tank: '<path d="M2 7h20"/><path d="M12 7v4"/><rect x="5" y="11" width="14" height="8" rx="3"/><path d="M5 15h14"/>',
   leaky: '<rect x="3" y="5" width="18" height="3" rx="1.5"/><rect x="3" y="9.5" width="18" height="3" rx="1.5"/><path d="M6 12.5V20M18 12.5V20"/><path d="M2 17.5c1.5-1 2.5-1 4 0s2.5 1 4 0 2.5-1 4 0 2.5 1 4 0 2.5-1 4 0"/>',
+  debris: '<path d="M3 14l8-8M7 16l10-10M12 16l8-7M4 8l14 7"/><path d="M2 19c1.5-1 2.5-1 4 0s2.5 1 4 0 2.5-1 4 0 2.5 1 4 0 2.5-1 4 0"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   placed: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'
 };
 const CATS = [
   {id: 'def', name: 'Flood defences', short: 'Defences', cc: 'var(--c-def)', items: ['wall', 'embankment', 'barrier', 'gate', 'kerb', 'deepen', 'pump'],
    src: 'Environment Agency flood defence asset types, plus other engineered works'},
-  {id: 'nfm', name: 'Natural flood management', short: 'Natural', cc: 'var(--c-nfm)', items: ['trees', 'leaky'],
+  {id: 'nfm', name: 'Natural flood management', short: 'Natural', cc: 'var(--c-nfm)', items: ['trees', 'leaky', 'debris'],
    src: 'Environment Agency Working with Natural Processes evidence directory'},
   {id: 'suds', name: 'Sustainable drainage', short: 'Drainage', cc: 'var(--c-suds)', items: ['permeable', 'raingarden', 'swale', 'greenroof', 'basin', 'tank'],
    src: 'CIRIA SuDS Manual (C753)'},
@@ -1585,7 +1588,7 @@ const CATS = [
 ];
 const ILABEL = {wall: 'Wall', embankment: 'Embankment', barrier: 'Barrier', gate: 'Flood gate', kerb: 'Raised kerb',
   deepen: 'Deepen channel', pump: 'Pump', trees: 'Trees', permeable: 'Permeable', raingarden: 'Rain garden', swale: 'Swale',
-  greenroof: 'Green roofs', basin: 'Basin', tank: 'Tank', leaky: 'Leaky barrier'};
+  greenroof: 'Green roofs', basin: 'Basin', tank: 'Tank', leaky: 'Leaky barrier', debris: 'Debris dam'};
 const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with sloping sides.', barrier: 'Demountable boards put up before a flood.',
   gate: 'A wall with gates in it: open until it closes at a set time, or when the water beside it reaches a set depth.',
   kerb: 'A low raised kerb or road hump that steers shallow water.', deepen: 'Deepens the river channel inside the outline (not tidal rivers).',
@@ -1593,7 +1596,8 @@ const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with 
   permeable: 'Permeable paving or ground: much more rain soaks in.', raingarden: 'Planted hollows that hold and soak up water.',
   swale: 'A shallow grassed channel that carries and soaks up water.', greenroof: 'Green roofs hold the first millimetres of rain and release the rest slowly.',
   basin: 'A hollow that stores water during the storm.',
-  leaky: 'Logs across a stream, raised off the bed: low flows pass beneath, high flows back up and spill onto the floodplain.', tank: 'An underground tank: surface water drains into it until it is full.'};
+  debris: 'Wood packed into the stream down to the bed: slows all flows, low ones too. Modelled as very rough ground; how rough for each density is a judgement within published calibrations.',
+  leaky: 'Logs across a stream, raised off the bed: low flows pass beneath, high flows back up and spill onto the floodplain. The model passes a little less through the gap than a real one, so it holds back slightly more.', tank: 'An underground tank: surface water drains into it until it is full.'};
 let defLevel = 'root';                       // 'root', a kind's id, or 'placed'
 const tile = (attrs, cc, icon, label, extra = '') =>
   `<button type="button" class="deftile${attrs.includes('data-back') ? ' back' : ''}" style="--cc:${cc}" ${attrs.replace(' class-back', '')}>${SVG(icon)}<span>${label}</span>${extra}</button>`;
@@ -1644,7 +1648,7 @@ async function loadDefs(id){
 function startDef(type){
   const defaults = {wall:{height:1.0}, barrier:{height:0.8}, embankment:{height:1.5, width:10}, basin:{depth:1.5, bund:0},
     kerb:{height:0.2}, deepen:{depth:0.5}, permeable:{}, raingarden:{depth:0.2}, swale:{width:4, depth:0.3}, trees:{}, greenroof:{retention:15},
-    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}};
+    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}};
   draft = {type, name: MNAMES[type] + ' ' + (MEAS.filter(m => m.type === type).length + 1), pts: [], ...defaults[type]};
   renderStrip();
   const f = (k, lbl, mn, mx, st) => `<label>${lbl}<input class="num" type="number" data-p="${k}" value="${draft[k]}" min="${mn}" max="${mx}" step="${st}"></label>`;
@@ -1657,6 +1661,8 @@ function startDef(type){
     pump: f('rate', 'Rate (m³/s)', 0.01, 10, 0.05) + f('start', 'Starts at depth (m)', 0.05, 2, 0.05),
     gate: f('height', 'Height (m)', 0.2, 6, 0.1) + `<label>Gate<select data-p="mode"><option value="time">closes at a time</option><option value="level">closes at a water depth</option><option value="open">stays open</option><option value="closed">stays closed</option></select></label>`
           + f('close_min', 'Closes at (min)', 0, 2880, 5) + f('close_level', 'or at depth (m)', 0.05, 5, 0.05),
+    debris: `<label>Wood<select data-p="density"><option value="loose">loose</option><option value="medium">medium</option><option value="dense">dense</option></select></label>`
+          + f('width', 'Length along stream (m)', 2, 20, 1),
     leaky: f('above', 'Top above banks (m)', 0, 1, 0.1) + f('gap', 'Gap under it (m, 0 = auto)', 0, 1.5, 0.1),
     embankment: f('height', 'Height above ground (m)', 0.2, 6, 0.1) + f('width', 'Crest width (m)', 4, 40, 1)
   })[type] ?? f('height', 'Height above ground (m)', 0.2, 6, 0.1);
@@ -1664,7 +1670,7 @@ function startDef(type){
     i.oninput = () => { draft[i.dataset.p] = i.tagName === 'SELECT' ? i.value : +i.value; }; });
   const how = type === 'tank' ? 'Click where its inlet goes.' : type === 'pump' ? 'Click the intake, then where it discharges (or Enter to pump out of the area).'
     : type === 'greenroof' ? 'Click round the buildings.' : AREAT.has(type) ? 'Click the corners of the area.'
-    : type === 'leaky' ? 'Click across the stream, bank to bank and a few metres beyond.'
+    : ['leaky', 'debris'].includes(type) ? 'Click across the stream, bank to bank and a few metres beyond.'
     : 'Click along the line' + (['wall', 'barrier', 'embankment', 'kerb', 'gate'].includes(type) ? ', ending on high ground or another defence.' : '.');
   $('defHint').textContent = how + (['tank'].includes(type) ? ' Esc to cancel.' : ' Enter to finish, Backspace to undo, Esc to cancel.');
   V3.setPicker((p) => {

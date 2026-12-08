@@ -180,3 +180,11 @@ def test_leaky_barrier_levels_follow_the_banks():
     assert m["above"] == 1.0 and m["gap"] == 0.0                         # clamped; blank gap = automatic
     vz = core.apply_measures(dict(H=5.0), xy, z.copy(), [m])
     assert np.allclose(vz, [13.0, 13.0, 13.0, 13.0, 13.0, 13.4]) and m["crest"] == 13.0
+
+
+def test_debris_dam_density_and_length():
+    import core
+    A = dict(H=5.0, poly_bng=[[-50, -50], [60, -50], [60, 50], [-50, 50]])
+    [m] = core.check_measures(A, [dict(type="debris", pts=[[0, 0], [10, 0]], density="thick", width=50)])
+    assert m["density"] == "medium" and m["width"] == 20.0               # unknown density -> medium; length capped
+    assert 0.086 <= min(core.DEBRIS_N.values()) and max(core.DEBRIS_N.values()) <= 1.426

@@ -131,3 +131,25 @@ def test_leaky_barrier_passes_the_river_beneath_it(tmp_path, monkeypatch):
     assert sum(flows) > 0.5                                                # the river gets through the gap
     assert max(flows) < 4 * 3                                              # no runaway oscillation (4 m3/s river)
     assert max(errs) < 1.0
+
+
+@pytest.mark.engine
+def test_debris_dam_roughens_the_channel_and_runs(tmp_path, monkeypatch):
+    """A dense woody debris dam across the river: the river cells under it get the dam's roughness, the run
+    completes and its water balance closes."""
+    import re, numpy as np, core, areas
+    from pathlib import Path
+    A = areas.load("jesmond-vale"); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    sys.path.insert(0, str(Path(__file__).parent)); from _river import reach
+    j, i, along, (pj, pi), wet = reach(A, np.load(Path(A["dir"]) / "cache" / "mesh.npz"))
+    s0, s1 = min(wet) - 10 / H, max(wet) + 10 / H
+    at = lambda s_: [X0 + (i + pi * s_ + .5) * H, Y1 - (j + pj * s_ + .5) * H]
+    ms = [dict(type="debris", pts=[at(s0), at(s1)], density="dense", width=5)]
+    q, _ = core.validate(A, dict(depth=0, duration=60, profile="centre", sim=1.0, inflow="base", base_q=4, measures=ms, use_measures=True))
+    inp = tmp_path / "m.inp"; core.write_inp(A, q, inp, "m.h5")
+    tri = inp.read_text().split("[2D_TRIANGLES]")[1].split("[")[0].split("\n")
+    assert any(len(t.split()) >= 6 and t.split()[5] == "chan" and float(t.split()[3]) == core.DEBRIS_N["dense"] for t in tri)
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
