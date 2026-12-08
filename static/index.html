@@ -1546,7 +1546,8 @@ function sizeText(m){
     blueroof: () => `buildings in ${a()}, holds ${m.storage} mm, lets out ${m.release} mm/h`, butts: () => `buildings in ${a()}, ${m.litres} L each`,
     pfrbld: () => { const b = IFCB.find(x => x.id === m.bid); return `${b ? b.name : 'added building'}: ` + [m.doors === 'flooddoor' ? 'flood doors' : m.doors === 'guard' ? `door guards to ${m.guard} m` : '',
       m.window_guard ? `window guards to ${m.window_guard} m` : '', m.airbrick_covers ? 'airbrick covers' : '', m.wall_sealant ? 'wall sealant' : '',
-      m.pump_lps ? `sump pump ${m.pump_lps} L/s` : ''].filter(Boolean).join(', ') || 'nothing fitted'; },
+      m.pump_lps ? `sump pump ${m.pump_lps} L/s` : '', m.nrv ? 'non-return valves' : '',
+      Object.keys(m.door_fits || {}).length ? `${Object.keys(m.door_fits).length} door${Object.keys(m.door_fits).length > 1 ? 's' : ''} fitted on their own` : ''].filter(Boolean).join(', ') || 'nothing fitted'; },
     resist: () => `buildings in ${a()}, keep water out to ${m.height} m`, recover: () => `buildings in ${a()}, ${m.reduction}% less damage once water is in`,
     pond: () => `${a()}, ${m.kind}, stores ${m.depth} m above its water`, trench: () => `${l()}, ${m.width} m wide, ${m.depth} m deep`, greenroof: () => `buildings in ${a()}, holds ${m.retention} mm`, swale: () => `${l()}, ${m.width} m wide, ${m.depth} m deep`,
     kerb: () => `${l()}, ${m.height} m high`, embankment: () => `${l()}, ${m.height} m high, ${m.width} m wide`,
@@ -1618,7 +1619,7 @@ const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with 
   swale: 'A shallow grassed channel that carries and soaks up water.', greenroof: 'Green roofs hold the first millimetres of rain and release the rest slowly.',
   basin: 'A hollow that stores water during the storm.',
   resist: 'Flood doors, door guards, airbrick covers and non-return valves on the buildings in the area: no damage while the water outside stays below their height (at most 0.6 m, as the Environment Agency advises); above it, water gets in. On a 3D or scanned building, its doors get barriers that high.',
-  pfrbld: 'For one building added from an IFC model or a scan: record its survey (airbricks, walls) and fit measures to each way water gets in: flood doors or guards, window guards, airbrick covers, wall sealant and a sump pump.',
+  pfrbld: 'For one building added from an IFC model or a scan: record its survey (airbricks, walls, drains) and fit measures to each way water gets in: flood doors or guards (each door on its own if needed), window guards, airbrick covers, wall sealant, non-return valves and a sump pump. Drains back up only where a sewer network has been imported.',
   recover: 'Resilient repairs (tiled floors, lime plaster, raised sockets) on the buildings in the area: less damage once water gets in. The reduction is your own estimate.',
   blueroof: 'Roofs that hold rainwater and let it out slowly through a restricted outlet, overflowing when full.',
   butts: 'Water butts on the downpipes of the buildings in the area, empty at the start; once full, the rest runs off.',
@@ -1688,23 +1689,29 @@ function openBuildingPFR(bid){
   $('defParams').innerHTML = `<label>Building${sel('bid', IFCB.map(x => [x.id, x.name]), b.id)}</label>
     <label>Airbricks (survey)${num('airbricks', sv.airbricks || 0, 0, 60, 1)}</label>
     <label>Walls (survey)${sel('walls', [['watertight', 'watertight'], ['brick', 'untreated brick']], sv.walls || 'watertight')}</label>
+    <label>${chk('drains', sv.drains)}Drains join the sewer (survey)</label>
     <label>Doors${sel('doors', [['asbuilt', 'as built'], ['flooddoor', 'flood doors'], ['guard', 'door guards']], m.doors)}</label>
     <label>Guard height (m)${num('guard', m.guard || 0.6, 0.1, 0.6, 0.05)}</label>
     <label>Window guards (m, 0 = none)${num('window_guard', m.window_guard || 0, 0, 0.6, 0.05)}</label>
     <label>${chk('airbrick_covers', m.airbrick_covers)}Airbrick covers</label><label>${chk('wall_sealant', m.wall_sealant)}Wall sealant</label>
+    <label>${chk('nrv', m.nrv)}Non-return valves</label>
     <label>Sump pump (L/s, 0 = none)${num('pump_lps', m.pump_lps || 0, 0, 20, 0.5)}</label>
+    ${(b.door_names || []).length > 1 ? `<details style="grid-column:1/-1;width:100%"><summary style="font-size:12.5px;color:var(--muted);cursor:pointer">Each door</summary>` +
+      b.door_names.map(dn => `<label>${esc(dn)}<select data-door="${esc(dn)}">${[['', 'as above'], ['asbuilt', 'as built'], ['flooddoor', 'flood door'], ['guard', 'door guard']]
+        .map(([o, t]) => `<option value="${o}"${((m.door_fits || {})[dn] || '') === o ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('') + `</details>` : ''}
     <button type="button" class="primary sm" id="pfrFit">Save for this building</button>`;
   $('defHint').textContent = '';
   const val = k => { const i = $('defParams').querySelector(`[data-b="${k}"]`); return i.type === 'checkbox' ? i.checked : i.tagName === 'SELECT' ? i.value : +i.value; };
   $('defParams').querySelector('[data-b="bid"]').onchange = e => openBuildingPFR(e.target.value);
   $('pfrFit').onclick = async () => {
     try {
-      const r = await fetch(`/api/ifc/${AREA.id}/survey`, {method: 'POST', body: JSON.stringify({id: b.id, airbricks: val('airbricks'), walls: val('walls')})});
+      const r = await fetch(`/api/ifc/${AREA.id}/survey`, {method: 'POST', body: JSON.stringify({id: b.id, airbricks: val('airbricks'), walls: val('walls'), drains: val('drains')})});
       if(!r.ok) throw new Error((await r.json()).error);
-      b.survey = {airbricks: val('airbricks'), walls: val('walls')};
+      b.survey = {airbricks: val('airbricks'), walls: val('walls'), drains: val('drains')};
     } catch(e){ $('defHint').textContent = 'The survey could not be saved: ' + e.message; return; }
     const fit = {type: 'pfrbld', bid: b.id, name: `This building: ${b.name}`, pts: b.footprint_bng, doors: val('doors'), guard: val('guard'),
-                 window_guard: val('window_guard'), airbrick_covers: val('airbrick_covers'), wall_sealant: val('wall_sealant'), pump_lps: val('pump_lps')};
+                 window_guard: val('window_guard'), airbrick_covers: val('airbrick_covers'), wall_sealant: val('wall_sealant'), pump_lps: val('pump_lps'),
+                 nrv: val('nrv'), door_fits: Object.fromEntries([...$('defParams').querySelectorAll('[data-door]')].filter(x => x.value).map(x => [x.dataset.door, x.value]))};
     MEAS = MEAS.filter(x => !(x.type === 'pfrbld' && x.bid === b.id)); MEAS.push(fromBNG(fit));
     saveDefs(); renderDefs(); $('defHint').textContent = `Saved for ${b.name}. It applies to the next run.`;
   };

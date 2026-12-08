@@ -368,13 +368,14 @@ def save(A, src, result, name, placement=None, ffl_user=None):
     return bid
 
 
-def set_survey(A, bid, airbricks=0, walls="watertight"):
-    """What a property survey records for a building: how many airbricks it has and what its walls let through
-    (watertight as modelled before, or untreated brick)."""
+def set_survey(A, bid, airbricks=0, walls="watertight", drains=False):
+    """What a property survey records for a building: how many airbricks it has, what its walls let through
+    (watertight as modelled before, or untreated brick) and whether its drains join the sewer."""
     import json
     p = _dir(A) / bid / "building.json"
     b = json.loads(p.read_text())
-    b["survey"] = dict(airbricks=int(min(max(int(airbricks or 0), 0), 60)), walls=walls if walls in ("watertight", "brick") else "watertight")
+    b["survey"] = dict(airbricks=int(min(max(int(airbricks or 0), 0), 60)), walls=walls if walls in ("watertight", "brick") else "watertight",
+                       drains=bool(drains))
     p.write_text(json.dumps(b)); return b
 
 
@@ -633,9 +634,14 @@ WALL_POINTS = 8                                       # wall seepage spread over
 # Airbricks: one standard 215 x 65 mm unit; its free open area and its height above the ground outside are assumed
 # (no measured figures found): water through it reaches the ground floor.
 AIRBRICK_AREA, AIRBRICK_HEIGHT = 0.005, 0.15          # m2, m
+# House drains: a 110 mm soil pipe (the size non-return valves are sold for) from the ground floor to the nearest
+# manhole of an imported sewer network. When the sewer surcharges above the floor, water backs up through it;
+# a non-return valve lets water out only.
+DRAIN_AREA = 3.1416 * 0.055 ** 2                     # m2
+DRAIN_REACH = 60.0                                    # m, furthest manhole a house drain is joined to
 
 
-def model_lines(A, q, lines, cache, sidecar=None):
+def model_lines(A, q, lines, cache, sidecar=None, sewer=None):
     """SWMM lines for the inside of each IFC building: a storage node per ground-floor space (or per storey), and
     each outside door and window as a link from a small node coupled to the cell outside. Closed doors and windows
     leak in proportion to the water above their threshold (measured rates, see DOOR_LEAK); windows are watertight
@@ -728,7 +734,9 @@ def model_lines(A, q, lines, cache, sidecar=None):
             z = float(np.mean([vz[int(v)] for v in tags(kk)[:3]]))
             on = f"IO{n}_{k}"; w = o.get("width") or (0.9 if o["is_door"] else 1.0)
             hgt = (o.get("height") or DOOR_HEIGHT) if o["is_door"] else max(0.3, (o.get("top") or o["sill"] + 1.2) - o["sill"])
-            crest = o["sill"] + (max(b_barrier, guard) if o["is_door"] else win_guard)
+            fit_o = (pb.get("door_fits") or {}).get(o["name"], door_fit) if o["is_door"] else None   # this door's own fit
+            g_o = (float(pb.get("guard", 0) or 0) if fit_o == "guard" else 0.0) if o["is_door"] else 0.0
+            crest = o["sill"] + (max(b_barrier, g_o) if o["is_door"] else win_guard)
             tg = f"bo{n}_{k}"
             for t in (kk, kk + 1):
                 if t < len(tsq) and tuple(tsq[t]) == (jj, ii): tags(t)[5] = tg
@@ -743,12 +751,12 @@ def model_lines(A, q, lines, cache, sidecar=None):
             # closed doors and windows leak in proportion to the water above the crest
             c_leak = rate * w / 3.6e6 * (1.0 if o["is_door"] else WINDOW_LEAK_FACTOR)   # m3/s per m above the crest
             kite = KITEMARK_LEAK * (w + 1.2) / 0.6 / 3.6e6                    # m3/s per m: a Kitemarked seal
-            if o["is_door"] and door_fit == "flooddoor": c_leak = kite        # a flood door, closed in a flood
+            if o["is_door"] and fit_o == "flooddoor": c_leak = kite           # a flood door, closed in a flood
             lk, lr = f"IL{n}_{k}", f"IR{n}_{k}"
             out["outlets"].append(f"{lk} {on} {inside} {crest:.3f} FUNCTIONAL/HEAD {c_leak:.7f} 1.0 NO")
             out["outlets"].append(f"{lr} {inside} {on} {crest:.3f} FUNCTIONAL/HEAD {c_leak:.7f} 1.0 NO")
-            full = (o["is_door"] and door_fit != "flooddoor" and (doors_mode == "open" or fail > 0)) or (not o["is_door"] and wmode == "break")
-            if (o["is_door"] and guard > 0) or (not o["is_door"] and win_guard > 0):   # a guard's seal leaks below its top
+            full = (o["is_door"] and fit_o != "flooddoor" and (doors_mode == "open" or fail > 0)) or (not o["is_door"] and wmode == "break")
+            if (o["is_door"] and g_o > 0) or (not o["is_door"] and win_guard > 0):     # a guard's seal leaks below its top
                 gk = f"IG{n}_{k}"
                 out["outlets"].append(f"{gk} {on} {inside} {o['sill']:.3f} FUNCTIONAL/HEAD {kite:.9f} 1.0 NO")
             wl = None
@@ -796,6 +804,19 @@ def model_lines(A, q, lines, cache, sidecar=None):
                 c_w = WALL_SEEP[walls] / 3.6e6 * (per / WALL_POINTS) / 0.6
                 out["outlets"] += [f"IWL{n}_{a} {nm} {ground_node} {ffl0:.3f} FUNCTIONAL/HEAD {c_w:.8f} 2.0 NO",
                                    f"IWR{n}_{a} {ground_node} {nm} {ffl0:.3f} FUNCTIONAL/HEAD {c_w:.8f} 2.0 NO"]
+        if ground_node and sv.get("drains") and sewer:                    # house drain to the nearest manhole
+            xy = {l.split()[0]: (float(l.split()[1]), float(l.split()[2])) for l in sewer.get("coords", []) if len(l.split()) >= 3}
+            inv = {l.split()[0]: float(l.split()[1]) for l in sewer.get("junctions", []) if len(l.split()) >= 2}
+            cen = fpb.centroid
+            mh = sorted((((xy[k][0] - cen.x) ** 2 + (xy[k][1] - cen.y) ** 2) ** 0.5, k) for k in inv if k in xy and inv[k] < ffl0)
+            if mh and mh[0][0] <= DRAIN_REACH:
+                node_s = mh[0][1]; c_d = 0.6 * DRAIN_AREA * (2 * 9.81) ** 0.5
+                out["outlets"].append(f"IDO{n} {ground_node} {node_s} {ffl0:.3f} FUNCTIONAL/HEAD {c_d:.6f} 0.5 NO")   # out
+                if not pb.get("nrv"):                                                                          # back in
+                    out["outlets"].append(f"IDB{n} {node_s} {ground_node} {ffl0:.3f} FUNCTIONAL/HEAD {c_d:.6f} 0.5 NO")
+                info["drain"] = node_s
+            else:
+                info["drain"] = None
         lps = float(pb.get("pump_lps", 0) or 0)
         if ground_node and lps > 0:                                       # sump pump: out over the defences to the wet side
             pt = ring.interpolate(0.0); nm = f"IPO{n}"

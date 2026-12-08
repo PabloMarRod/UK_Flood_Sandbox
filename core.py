@@ -190,7 +190,9 @@ def check_measures(A, ms):
             c["guard"] = lim("guard", PFR_MAX_HEIGHT, 0.1, PFR_MAX_HEIGHT)
             c["window_guard"] = lim("window_guard", 0.0, 0.0, PFR_MAX_HEIGHT)
             c["airbrick_covers"] = bool(m.get("airbrick_covers")); c["wall_sealant"] = bool(m.get("wall_sealant"))
-            c["pump_lps"] = lim("pump_lps", 0.0, 0.0, 20.0)
+            c["pump_lps"] = lim("pump_lps", 0.0, 0.0, 20.0); c["nrv"] = bool(m.get("nrv"))
+            df = m.get("door_fits") if isinstance(m.get("door_fits"), dict) else {}
+            c["door_fits"] = {str(k)[:120]: v for k, v in list(df.items())[:50] if v in ("asbuilt", "flooddoor", "guard")}
         elif t == "recover": c["reduction"] = lim("reduction", 30.0, 0.0, 80.0)          # % less damage once water is in
         elif t == "butts": c["litres"] = lim("litres", 200.0, 50.0, 5000.0)    # per building, empty at the start
         elif t in ("permeable", "trees"): pass
@@ -627,7 +629,7 @@ def write_inp(A, q, path, h5name, est=None):
     if sw:
         for k_ in ("junctions", "outfalls", "storage", "orifices", "pumps", "curves", "xsections", "coords", "nodemap"):
             st1d[k_] += sw[k_]
-    bl = ifcbuilding.model_lines(A, q, lines, cache, Path(path).with_name("ifc_nodes.json"))   # water inside IFC buildings
+    bl = ifcbuilding.model_lines(A, q, lines, cache, Path(path).with_name("ifc_nodes.json"), sewer=sw)   # water inside IFC buildings
     for k_ in ("junctions", "storage", "orifices", "xsections", "coords", "nodemap", "controls", "pumps", "curves"):
         st1d[k_] += bl[k_]
     weirs_all = (sw["weirs"] if sw else []) + bl["weirs"]

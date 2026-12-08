@@ -250,3 +250,29 @@ def test_resilience_advice_for_one_building():
     r = ib._room_advice(dict(name="Kitchen", use="kitchen", max_depth=0.25, first_wet_min=95, minutes_wet=40), arrive=60)
     assert r["band"] == "medium" and r["after_arrival_min"] == 35 and any("kitchen units" in a for a in r["advice"])
     assert ib._room_advice(dict(name="Hall", max_depth=0.05), arrive=None)["band"] == "low"
+
+
+def test_house_drains_back_up_unless_valved_and_doors_fit_one_by_one(A, G, tmp_path):
+    """A surveyed house whose drains join the sewer gets a drain both ways to the nearest manhole (water backs up
+    when the sewer surcharges); a non-return valve leaves only the way out. One door can be fitted differently."""
+    A2 = _area_copy(A, tmp_path)
+    f = make_house(tmp_path / "h.ifc", **SITE)
+    bid = ib.save(A2, f, ib.check(f, A2, G), "Test house"); areas.build_mesh(A2)
+    ib.set_survey(A2, bid, drains=True)
+    b = next(x for x in ib.load_all(A2) if x["id"] == bid)
+    from shapely.geometry import Polygon
+    c = Polygon(b["footprint"]).centroid
+    fake = dict(coords=[f"MH1 {c.x + 20:.2f} {c.y:.2f}", f"MH2 {c.x + 200:.2f} {c.y:.2f}"],
+                junctions=[f"MH1 {b['ffl'] - 2:.3f} 3 0 0 25", f"MH2 {b['ffl'] - 2:.3f} 3 0 0 25"])
+    doors = [d["name"] for d in b["doors"] if d.get("kind", "external") == "external"]
+    def outs(fit):
+        q, _ = core.validate(A2, dict(depth=30, duration=30, sim=0.5, measures=[fit] if fit else [], use_measures=bool(fit)))
+        core.write_inp(A2, q, tmp_path / "m.inp", "m.h5")
+        lines = (tmp_path / "m.inp").read_text().split("\n")
+        return ib.model_lines(A2, q, lines, Path(A2["dir"]) / "cache", sewer=fake)["outlets"]
+    o = outs(None)
+    assert any(l.startswith("IDO0 ") and " MH1 " in l for l in o) and any(l.startswith("IDB0 MH1 ") for l in o)
+    fit = dict(type="pfrbld", bid=bid, pts=b["footprint"], nrv=True, doors="asbuilt", door_fits={doors[0]: "guard"}, guard=0.5)
+    o = outs(fit)
+    assert any(l.startswith("IDO0 ") for l in o) and not any(l.startswith("IDB0 ") for l in o)
+    assert any(l.startswith("IG0_0 ") for l in o) and sum(l.startswith("IG0_") for l in o) == 1     # only that door guarded
