@@ -377,8 +377,13 @@ def nearest_culvert(A, pt, cl=None):
 
 
 CHANNEL_LINK_MAX = 1.0   # m2, largest exchange opening at each end of a new river course
-BANK_WEIR_CD, BANK_LINK, BANK_WEIR_LEN = 1.6, 0.5, 5.0   # lateral weirs along an opened or new stream: coefficient (as the building
-                                     # doors' weirs), and the exchange opening of the node above each (m2)
+# lateral weirs along an opened or new stream: coefficient (as the building doors' weirs), exchange opening of the
+# node above each (m2), crest length (m), and whether they only spill out of the stream (YES) or work both ways (NO).
+# A new river course uses two-way weirs: stable both on a free-flowing synthetic valley and on the drowned backwater
+# reach of the preset. De-culverted streams spill one way: two-way, the de-culverting test on that backwater reach
+# had a balance error of 1.5%, so floodplain water returns over the surface to their ends.
+BANK_WEIR_CD, BANK_LINK, BANK_WEIR_LEN = 1.6, 0.5, 5.0
+BANK_WEIR_FLAP = "YES"
 DAYLIGHT_N = 0.035   # Manning n of the opened stream: between Chow's clean straight (0.030) and clean winding (0.040)
 
 
@@ -1145,7 +1150,7 @@ def _structures(A, q, lines, cache):
         k = first[(j, i)]; return float(np.mean([vz[int(v)] for v in tri[k][:3]]))
     # Culverts: a pipe between a chamber at each end, each chamber topped at its cell's ground and deep enough for the
     # pipe to fit beneath, with the cell-chamber exchange area matched to the pipe's opening (as for gates).
-    def open_channel(tag, route, width, depth, link_max=None):
+    def open_channel(tag, route, width, depth, link_max=None, flap=None):
         """A stream of its real width as a 1D open channel along `route`, from bed to bank top, between storage nodes
         about every two cells, coupled to the surface at its ends with the exchange matched to its section (coupling
         along the way too oscillated in testing). The surface along the route sits at the bank tops (daylight()).
@@ -1167,17 +1172,16 @@ def _structures(A, q, lines, cache):
             # along a test course to over four times the river's; 1 m2 halved that. De-culverting was tested uncapped)
             if q_ in (0, len(nodes) - 1): link(f"dl{tag}_{q_}", *cc, nm, min(width * depth, link_max or 1e9))
             else:
-                # along the way: a lateral weir at bank-top level from the channel to a small node coupled to the cell
-                # above it, so the stream spills onto its floodplain along its length once it overtops its banks, as
-                # 1D-2D models couple a channel to its floodplain (HEC-RAS lateral structures). One way only (a flap):
-                # two-way weirs oscillated where the banks were drowned in testing (balance errors 1.5-6.8%); water on
-                # the floodplain returns along the surface to the stream's ends
+                # along the way: a lateral weir at bank-top level between the channel and a small node coupled to the
+                # cell above it, so the stream spills onto its floodplain along its length once it overtops its banks
+                # (and, two-way, takes floodplain water back), as 1D-2D models couple a channel to its floodplain
+                # (HEC-RAS lateral structures). See BANK_WEIR_FLAP for which way each kind of stream works
                 out["coords"].append(f"{nm} {X0 + (cc[1] + .5) * H:.1f} {Y1 - (cc[0] + .5) * H:.1f}")
                 bn, top = f"DB{tag}_{q_}", inv + depth
                 out["storage"].append(f"{bn} {zt - 0.3:.3f} 0.3 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0")   # damped, as the chambers
                 link(f"db{tag}_{q_}", *cc, bn, BANK_LINK)
                 wl = f"DW{tag}_{q_}"; seg_len = BANK_WEIR_LEN
-                out["weirs"].append(f"{wl} {nm} {bn} TRANSVERSE {top:.3f} {BANK_WEIR_CD} YES 0 0")
+                out["weirs"].append(f"{wl} {nm} {bn} TRANSVERSE {top:.3f} {BANK_WEIR_CD} {flap or BANK_WEIR_FLAP} 0 0")
                 out["xsections"].append(f"{wl} RECT_OPEN 2.0 {seg_len:.1f} 0 0")
         for q_ in range(len(nodes) - 1):
             (a_, ca), (b_, cb) = nodes[q_], nodes[q_ + 1]
@@ -1186,7 +1190,7 @@ def _structures(A, q, lines, cache):
             out["xsections"].append(f"DC{tag}_{q_} RECT_OPEN {depth:.3f} {width:.3f} 0 0 1")
         return nodes
     for r_, m in enumerate(mm for mm in (q.get("measures") or []) if mm["type"] == "remeander"):   # river restoration
-        m["nodes"] = len(open_channel(f"R{r_}", m["pts"], m["width"], m["depth"], CHANNEL_LINK_MAX))
+        m["nodes"] = len(open_channel(f"R{r_}", m["pts"], m["width"], m["depth"], CHANNEL_LINK_MAX, flap="NO"))
     b = min(max(q.get("blockage", 0), 0), 95) / 100
     resize, opened = {}, {}                                 # culvert upsizing and de-culverting in this scenario
     for m in (q.get("measures") or []):

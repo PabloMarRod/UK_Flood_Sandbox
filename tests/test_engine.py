@@ -396,5 +396,27 @@ def test_river_restoration_takes_the_river_along_a_new_course(tmp_path, monkeypa
     rpt = (tmp_path / "m.rpt").read_text()
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
     flows = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+DCR0_\d+\s+CONDUIT\s+[\d.]", l)]
-    assert "DWR0_1 " in text and " YES 0 0" in text                         # one-way bank weirs along the way
+    assert "DWR0_1 " in text and " NO 0 0" in text                          # two-way bank weirs along the way
     assert flows and min(flows) > 0.5                                       # the river flows along the new course
+
+
+@pytest.mark.engine
+def test_new_course_bank_weirs_work_both_ways_on_a_free_flowing_river(tmp_path, monkeypatch):
+    """On a synthetic free-flowing valley (the preset's river line, a graded 6 m channel with 1 m banks on a sloping
+    floodplain), a new course's lateral weirs pass water in and out along its length, with the balance intact."""
+    import re, sys, os, numpy as np, core
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent)); from _synth import make; from _river import reach
+    A, _ = make(tmp_path / "valley"); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    j, i, (dj, di), (pj, pi), wet = reach(A, np.load(Path(A["dir"]) / "cache" / "mesh.npz"))
+    mid = (min(wet) + max(wet)) / 2; out_ = max(wet) + 6
+    at = lambda t, o=mid: [X0 + (i + pi * o + di * t + .5) * H, Y1 - (j + pj * o + dj * t + .5) * H]
+    rm = dict(type="remeander", pts=[at(-15), at(-8, out_), at(0, out_ + 3), at(8, out_), at(15)], width=1.5, depth=0.5)
+    q, _ = core.validate(A, dict(depth=0, duration=60, profile="centre", sim=1.5, inflow="base", base_q=4, measures=[rm], use_measures=True))
+    core.write_inp(A, q, tmp_path / "m.inp", "m.h5"); assert " NO 0 0" in (tmp_path / "m.inp").read_text()
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(tmp_path / "m.inp"), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    weirs = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+DWR0_\d+\s+WEIR\s+[\d.]", l)]
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+    assert weirs and sum(w > 0.01 for w in weirs) >= len(weirs) // 2          # exchange along most of its length
