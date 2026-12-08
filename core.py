@@ -117,8 +117,14 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "tank": "Storage tank", "pump": "Pump", "gate": "Flood gate", "leaky": "Leaky barrier",
                  "debris": "Woody debris dam", "reconnect": "Floodplain reconnection", "hedge": "Hedge or buffer strip",
                  "soil": "Soil management", "blueroof": "Blue roofs", "butts": "Water butts",
-                 "pond": "Retention pond or wetland", "trench": "Infiltration trench"}
-AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond"}
+                 "pond": "Retention pond or wetland", "trench": "Infiltration trench",
+                 "resist": "Flood doors and guards", "recover": "Resilient repairs"}
+AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond",
+              "resist", "recover"}
+# Property flood resilience (CIRIA C790): resistance keeps water out up to a height (the Environment Agency says PFR
+# is generally designed for no more than 600 mm, beyond which holding water back risks the structure); recoverability
+# limits the damage once water is in (the reduction is the user's estimate: no per-flood figure is established)
+PFR_MAX_HEIGHT = 0.6
 ROOF_TYPES = ("greenroof", "blueroof", "butts")      # measures that change what runs off the roofs they cover
 POINT_TYPES = {"tank", "pump"}                # a pump has two points: intake, then discharge (or one: out of the area)
 # land-cover tags given to cells covered by surface measures: Horton (max, min mm/h, decay 1/h) at "normal"
@@ -177,6 +183,8 @@ def check_measures(A, ms):
             c["kind"] = m.get("kind") if m.get("kind") in ("pond", "wetland") else "pond"; c["depth"] = lim("depth", 1.0, 0.2, 3.0)
         elif t == "trench":         # a gravel-filled trench: its depth and width
             c["depth"] = lim("depth", 1.0, 0.3, 3.0); c["width"] = lim("width", 1.0, 0.5, 3.0)
+        elif t == "resist": c["height"] = lim("height", PFR_MAX_HEIGHT, 0.1, PFR_MAX_HEIGHT)
+        elif t == "recover": c["reduction"] = lim("reduction", 30.0, 0.0, 80.0)          # % less damage once water is in
         elif t == "butts": c["litres"] = lim("litres", 200.0, 50.0, 5000.0)    # per building, empty at the start
         elif t in ("permeable", "trees"): pass
         elif t == "tank":
@@ -220,7 +228,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
     for m in measures:
-        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts"):
+        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -1199,9 +1207,37 @@ JRC_EUROPE = {"residential": [0, 0.25, 0.40, 0.50, 0.60, 0.75, 0.85, 0.95, 1.00]
 JRC_UK_MAX = {"residential": 758.12, "commercial": 1053.19, "industrial": 855.95}      # EUR/m2, 2010 prices
 
 
-def _damage(A, MD, keep_mask, factor=1.0):
+def pfr_by_building(A, measures, shape):
+    """Building id (in bld_ids.npy) -> (resistance height m, damage reduction %) from the property resilience
+    measures drawn over it; the highest of each where several overlap."""
+    out = {}
+    if not measures or not (Path(A["dir"]) / "cache" / "bld_ids.npy").exists():
+        return out
+    bid = np.load(Path(A["dir"]) / "cache" / "bld_ids.npy")
+    for m in measures:
+        if m["type"] not in ("resist", "recover"): continue
+        cells = _measure_cells(A, m, bid.shape)
+        for k in np.unique(bid[cells & (bid > 0)]).tolist():
+            h, r = out.get(k, (0.0, 0.0))
+            out[k] = (max(h, m.get("height", 0.0)) if m["type"] == "resist" else h,
+                      max(r, m.get("reduction", 0.0)) if m["type"] == "recover" else r)
+    return out
+
+
+def building_damage(dv, b, factor=1.0, pfr=(0.0, 0.0)):
+    """Damage (EUR) to one building with water `dv` m deep beside it: JRC curve for its type x footprint area. With
+    resistance, none while the water stays below its height (above it, water gets in and the damage is as without);
+    with recoverability, that much less once water is in."""
+    if dv <= 0.02 or dv <= pfr[0]:
+        return 0.0
+    t = b.get("type", "residential")
+    return float(np.interp(min(dv, 6.0), JRC_DEPTH, JRC_EUROPE[t])) * JRC_UK_MAX[t] * b["area"] * factor * (1 - pfr[1] / 100)
+
+
+def _damage(A, MD, keep_mask, factor=1.0, measures=None):
     """Estimated direct damage to buildings for this run: for each building, the deepest water on the open ground
-    beside it, the JRC European curve for its type (from OpenStreetMap tags) and its footprint area."""
+    beside it, the JRC European curve for its type (from OpenStreetMap tags) and its footprint area, less what
+    property resilience measures save."""
     from scipy import ndimage
     import json as _j
     cache = Path(A["dir"]) / "cache"
@@ -1214,15 +1250,21 @@ def _damage(A, MD, keep_mask, factor=1.0):
     if keep_mask is not None: md = np.where(keep_mask, md, 0)
     around = ndimage.maximum_filter(md, size=3)
     ids = np.unique(bid[bid > 0]); depth = np.asarray(ndimage.maximum(around, labels=bid, index=ids))
-    total, by_type, n = 0.0, {}, 0
+    pfr = pfr_by_building(A, measures, bid.shape)
+    total, by_type, n, saved, kept_dry = 0.0, {}, 0, 0.0, 0
     for k, dv in zip(ids, depth):
         if dv <= 0.02 or k - 1 >= len(meta): continue
-        b = meta[k - 1]; t = b.get("type", "residential")
-        frac = float(np.interp(min(dv, 6.0), JRC_DEPTH, JRC_EUROPE[t]))
-        eur = frac * JRC_UK_MAX[t] * b["area"] * factor
+        b = meta[k - 1]; t = b.get("type", "residential"); p_ = pfr.get(int(k), (0.0, 0.0))
+        eur = building_damage(dv, b, factor, p_)
+        if p_ != (0.0, 0.0):
+            saved += building_damage(dv, b, factor) - eur; kept_dry += int(dv <= p_[0])
+        if eur <= 0: continue
         total += eur; by_type[t] = by_type.get(t, 0) + eur; n += 1
-    return dict(damage_eur=round(total), damage_by_type={t: round(v) for t, v in by_type.items()}, buildings_damaged=n,
-                damage_factor=factor)
+    out = dict(damage_eur=round(total), damage_by_type={t: round(v) for t, v in by_type.items()}, buildings_damaged=n,
+               damage_factor=factor)
+    if pfr:
+        out.update(pfr_buildings=len(pfr), pfr_kept_dry=kept_dry, pfr_saved_eur=round(saved))
+    return out
 
 
 
@@ -1391,7 +1433,7 @@ def postprocess(A, h5path, q, forcing, runtime_s):
         max_speed=round(float(np.nanmax(np.where(spd > 10, np.nan, spd))) if (np.isfinite(spd) & (spd <= 10)).any() else 0.0, 2),
         **_buildings_affected(A, MD, m["keep"] if "keep" in m else None),
         **_hazard_stats(HZC, is_tyne, H),
-        **_damage(A, MD, m["keep"] if "keep" in m else None, float(q.get("damage_factor", 1.0))),
+        **_damage(A, MD, m["keep"] if "keep" in m else None, float(q.get("damage_factor", 1.0)), q.get("measures")),
         measures_cost=round(sum(float(mm_.get("cost") or 0) for mm_ in (q.get("measures") or []))),
         **_roads_and_sites(A, MD, is_tyne),
         measures=len(q.get("measures") or []),

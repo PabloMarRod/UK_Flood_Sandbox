@@ -1529,11 +1529,12 @@ let MEAS = [], draft = null;
 const MNAMES = {wall:'Flood wall', embankment:'Embankment', barrier:'Demountable barrier', basin:'Storage basin', kerb:'Raised kerb',
   deepen:'Channel deepening', permeable:'Permeable surface', raingarden:'Rain garden', swale:'Swale', trees:'Tree planting', greenroof:'Green roofs',
   tank:'Storage tank', pump:'Pump', gate:'Flood gate', leaky:'Leaky barrier', debris:'Woody debris dam', reconnect:'Floodplain reconnection', hedge:'Hedge or buffer strip', soil:'Soil management',
-  blueroof:'Blue roofs', butts:'Water butts', pond:'Retention pond or wetland', trench:'Infiltration trench'};
+  blueroof:'Blue roofs', butts:'Water butts', pond:'Retention pond or wetland', trench:'Infiltration trench',
+  resist:'Flood doors and guards', recover:'Resilient repairs'};
 const MSW = {wall:'#c8742a', barrier:'#e0b040', embankment:'#8a7a4a', basin:'#41606e', kerb:'#8d8d8d', deepen:'#2f6f9a',
   permeable:'#d4a83a', raingarden:'#3f9a4a', swale:'#2f9f9a', trees:'#2f6f2f', greenroof:'#7fc04a',
-  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426', reconnect:'#c99a4b', hedge:'#3f6b2a', soil:'#8a6a3a', blueroof:'#4a7fc0', butts:'#5a6f8a', pond:'#2c7fa8', trench:'#8c8c6a'};
-const AREAT = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond']);
+  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426', reconnect:'#c99a4b', hedge:'#3f6b2a', soil:'#8a6a3a', blueroof:'#4a7fc0', butts:'#5a6f8a', pond:'#2c7fa8', trench:'#8c8c6a', resist:'#6c4a7e', recover:'#9a7ab0'};
+const AREAT = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond', 'resist', 'recover']);
 const toBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, z]) => [g.X0 + x, g.Y1 - z])}; };
 const fromBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, y]) => [x - g.X0, g.Y1 - y])}; };
 const lenOf = pts => pts.slice(1).reduce((a, p, k) => a + Math.hypot(p[0] - pts[k][0], p[1] - pts[k][1]), 0);
@@ -1543,6 +1544,7 @@ function sizeText(m){
   const T = {basin: () => `${a()}, ${m.depth} m deep`, raingarden: () => `${a()}, ponds up to ${m.depth} m`, deepen: () => `${a()} of channel, ${m.depth} m deeper`,
     permeable: a, trees: a, soil: a,
     blueroof: () => `buildings in ${a()}, holds ${m.storage} mm, lets out ${m.release} mm/h`, butts: () => `buildings in ${a()}, ${m.litres} L each`,
+    resist: () => `buildings in ${a()}, keep water out to ${m.height} m`, recover: () => `buildings in ${a()}, ${m.reduction}% less damage once water is in`,
     pond: () => `${a()}, ${m.kind}, stores ${m.depth} m above its water`, trench: () => `${l()}, ${m.width} m wide, ${m.depth} m deep`, greenroof: () => `buildings in ${a()}, holds ${m.retention} mm`, swale: () => `${l()}, ${m.width} m wide, ${m.depth} m deep`,
     kerb: () => `${l()}, ${m.height} m high`, embankment: () => `${l()}, ${m.height} m high, ${m.width} m wide`,
     tank: () => `${(+m.volume).toLocaleString()} m³, takes up to ${m.inflow} m³/s`,
@@ -1585,6 +1587,8 @@ const ICON = {
   butts: '<path d="M3 4h6v6"/><rect x="6" y="10" width="11" height="10" rx="2.5"/><path d="M6 14h11"/><path d="M17 17h3"/>',
   pond: '<path d="M3 13c0-3 4-5 9-5s9 2 9 5-4 6-9 6-9-3-9-6z"/><path d="M8 13c1.2-.8 2.3-.8 3.5 0s2.3.8 3.5 0"/><path d="M18 8V3M20.5 7.5L21.5 4"/>',
   trench: '<path d="M2 7h7v12h6V7h7"/><circle cx="11" cy="11" r=".9"/><circle cx="13.3" cy="13.5" r=".9"/><circle cx="11" cy="16.2" r=".9"/><path d="M12 2v3M10.5 3.5L12 5l1.5-1.5"/>',
+  resist: '<path d="M4 20V10l8-6 8 6v10z"/><path d="M10 20v-5h4v5"/><path d="M8.5 16h7" stroke-width="2.4"/>',
+  recover: '<path d="M4 20V10l8-6 8 6v10z"/><path d="M8.5 14.5l2.5 2.5 4.5-5"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   placed: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'
 };
@@ -1595,13 +1599,13 @@ const CATS = [
    src: 'Environment Agency Working with Natural Processes evidence directory'},
   {id: 'suds', name: 'Sustainable drainage', short: 'Drainage', cc: 'var(--c-suds)', items: ['permeable', 'raingarden', 'swale', 'trench', 'greenroof', 'blueroof', 'butts', 'basin', 'pond', 'tank'],
    src: 'CIRIA SuDS Manual (C753)'},
-  {id: 'pfr', name: 'Property resilience', short: 'Property', cc: 'var(--c-pfr)', items: [],
-   src: 'CIRIA Code of practice for property flood resilience (C790)', empty: 'Measures for buildings are coming soon.'}
+  {id: 'pfr', name: 'Property resilience', short: 'Property', cc: 'var(--c-pfr)', items: ['resist', 'recover'],
+   src: 'CIRIA Code of practice for property flood resilience (C790)'}
 ];
 const ILABEL = {wall: 'Wall', embankment: 'Embankment', barrier: 'Barrier', gate: 'Flood gate', kerb: 'Raised kerb',
   deepen: 'Deepen channel', pump: 'Pump', trees: 'Trees', permeable: 'Permeable', raingarden: 'Rain garden', swale: 'Swale',
   greenroof: 'Green roofs', basin: 'Basin', tank: 'Tank', leaky: 'Leaky barrier', debris: 'Debris dam', reconnect: 'Reconnect floodplain', hedge: 'Hedge or strip', soil: 'Soil care',
-  blueroof: 'Blue roofs', butts: 'Water butts', pond: 'Pond or wetland', trench: 'Trench'};
+  blueroof: 'Blue roofs', butts: 'Water butts', pond: 'Pond or wetland', trench: 'Trench', resist: 'Doors and guards', recover: 'Resilient repairs'};
 const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with sloping sides.', barrier: 'Demountable boards put up before a flood.',
   gate: 'A wall with gates in it: open until it closes at a set time, or when the water beside it reaches a set depth.',
   kerb: 'A low raised kerb or road hump that steers shallow water.', deepen: 'Deepens the river channel inside the outline (not tidal rivers).',
@@ -1609,6 +1613,8 @@ const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with 
   permeable: 'Permeable paving or ground: much more rain soaks in.', raingarden: 'Planted hollows that hold and soak up water.',
   swale: 'A shallow grassed channel that carries and soaks up water.', greenroof: 'Green roofs hold the first millimetres of rain and release the rest slowly.',
   basin: 'A hollow that stores water during the storm.',
+  resist: 'Flood doors, door guards, airbrick covers and non-return valves on the buildings in the area: no damage while the water outside stays below their height (at most 0.6 m, as the Environment Agency advises); above it, water gets in. On a 3D or scanned building, its doors get barriers that high.',
+  recover: 'Resilient repairs (tiled floors, lime plaster, raised sockets) on the buildings in the area: less damage once water gets in. The reduction is your own estimate.',
   blueroof: 'Roofs that hold rainwater and let it out slowly through a restricted outlet, overflowing when full.',
   butts: 'Water butts on the downpipes of the buildings in the area, empty at the start; once full, the rest runs off.',
   pond: 'A pond or wetland with permanent water: it stores flood water above that level and lets it go as the area drains.',
@@ -1668,7 +1674,7 @@ async function loadDefs(id){
 function startDef(type){
   const defaults = {wall:{height:1.0}, barrier:{height:0.8}, embankment:{height:1.5, width:10}, basin:{depth:1.5, bund:0},
     kerb:{height:0.2}, deepen:{depth:0.5}, permeable:{}, raingarden:{depth:0.2}, swale:{width:4, depth:0.3}, trees:{}, greenroof:{retention:15},
-    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}};
+    tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}, resist:{height:0.6}, recover:{reduction:30}};
   draft = {type, name: MNAMES[type] + ' ' + (MEAS.filter(m => m.type === type).length + 1), pts: [], ...defaults[type]};
   renderStrip();
   const f = (k, lbl, mn, mx, st) => `<label>${lbl}<input class="num" type="number" data-p="${k}" value="${draft[k]}" min="${mn}" max="${mx}" step="${st}"></label>`;
@@ -1680,6 +1686,7 @@ function startDef(type){
     blueroof: f('storage', 'Holds (mm)', 10, 150, 5) + f('release', 'Lets out (mm/h)', 0.5, 30, 0.5), butts: f('litres', 'Litres per building', 50, 5000, 50),
     pond: `<label>Type<select data-p="kind"><option value="pond">pond</option><option value="wetland">wetland</option></select></label>` + f('depth', 'Stores above water (m)', 0.2, 3, 0.1),
     trench: f('depth', 'Depth (m)', 0.3, 3, 0.1) + f('width', 'Width (m)', 0.5, 3, 0.1),
+    resist: f('height', 'Keeps water out to (m)', 0.1, 0.6, 0.05), recover: f('reduction', 'Less damage once in (%)', 0, 80, 5),
     tank: f('volume', 'Volume (m³)', 10, 50000, 50) + f('inflow', 'Max inflow (m³/s)', 0.01, 5, 0.05),
     pump: f('rate', 'Rate (m³/s)', 0.01, 10, 0.05) + f('start', 'Starts at depth (m)', 0.05, 2, 0.05),
     gate: f('height', 'Height (m)', 0.2, 6, 0.1) + `<label>Gate<select data-p="mode"><option value="time">closes at a time</option><option value="level">closes at a water depth</option><option value="open">stays open</option><option value="closed">stays closed</option></select></label>`
@@ -1697,7 +1704,7 @@ function startDef(type){
       if(type === 'hedge' && i.dataset.p === 'kind'){ const w = $('defParams').querySelector('[data-p="width"]');   // typical widths
         if(w && (+w.value === 3 || +w.value === 10)){ w.value = draft.width = i.value === 'buffer' ? 10 : 3; } } }; });
   const how = type === 'tank' ? 'Click where its inlet goes.' : type === 'pump' ? 'Click the intake, then where it discharges (or Enter to pump out of the area).'
-    : ['greenroof', 'blueroof', 'butts'].includes(type) ? 'Click round the buildings.' : AREAT.has(type) ? 'Click the corners of the area.'
+    : ['greenroof', 'blueroof', 'butts', 'resist', 'recover'].includes(type) ? 'Click round the buildings.' : AREAT.has(type) ? 'Click the corners of the area.'
     : type === 'reconnect' ? 'Click along the stretch of bank to lower.'
     : type === 'hedge' ? 'Click along it, across the slope where runoff flows.'
     : ['leaky', 'debris'].includes(type) ? 'Click across the stream, bank to bank and a few metres beyond.'
@@ -1940,6 +1947,8 @@ function showResults(res){
     .concat(s.roads_km ? [['Roads impassable to cars (over 0.3 m)', `${s.roads_over_0_3_km} of ${s.roads_km} km`, b && b.roads_km ? `${b.roads_over_0_3_km} km` : '']] : [])
     .concat(s.sites_total != null ? [['Key sites with water over 0.3 m at the entrance', `${s.sites_affected} of ${s.sites_total}`, b && b.sites_total != null ? `${b.sites_affected} of ${b.sites_total}` : '']] : [])
     .concat(s.damage_eur != null ? [['Estimated damage to buildings', money(s.damage_eur), b && b.damage_eur != null ? money(b.damage_eur) : '']] : [])
+    .concat(s.pfr_buildings ? [['Buildings with property resilience', `${s.pfr_buildings} (${s.pfr_kept_dry} kept dry)`, ''],
+                               ['Damage saved by property resilience', money(s.pfr_saved_eur), '']] : [])
     .concat(s.damage_eur != null && b && b.damage_eur != null ? [['Damage avoided compared with that run', money(b.damage_eur - s.damage_eur), '']] : [])
     .concat(s.measures_cost ? [['Cost of your defences (as entered)', money(s.measures_cost, true), b && b.measures_cost ? money(b.measures_cost, true) : '']] : [])
     .concat(s.measures_cost && b && b.damage_eur != null ? [['Damage avoided per unit of cost, this storm', ((b.damage_eur - s.damage_eur) * DMG_FACTOR / s.measures_cost).toFixed(2), '']] : [])

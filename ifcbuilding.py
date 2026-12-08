@@ -611,9 +611,12 @@ def model_lines(A, q, lines, cache, sidecar=None):
     wmode = q.get("bld_windows", "watertight"); wbreak = float(q.get("bld_window_break") or 0)
     if wmode == "break" and wbreak <= 0: wmode = "watertight"                  # no breaking height set
     side, rules, nr = {}, [], 0
+    # flood doors and guards drawn over a building: its door barriers at least that high (property resilience)
+    pfr = [(Polygon(m["pts"]), float(m.get("height", 0))) for m in (q.get("measures") or []) if m["type"] == "resist"]
     for n, b in enumerate(blds):
         info = dict(mode=b["interior"]["mode"], spaces={}, openings=[], skipped=0)
         fpb = Polygon(b["footprint"])
+        b_barrier = max([barrier] + [h for g_, h in pfr if g_.intersects(fpb)])
         # interior volumes
         vol = {}
         if b["interior"]["mode"] == "spaces":
@@ -652,7 +655,7 @@ def model_lines(A, q, lines, cache, sidecar=None):
             z = float(np.mean([vz[int(v)] for v in tags(kk)[:3]]))
             on = f"IO{n}_{k}"; w = o.get("width") or (0.9 if o["is_door"] else 1.0)
             hgt = (o.get("height") or DOOR_HEIGHT) if o["is_door"] else max(0.3, (o.get("top") or o["sill"] + 1.2) - o["sill"])
-            crest = o["sill"] + (barrier if o["is_door"] else 0.0)
+            crest = o["sill"] + (b_barrier if o["is_door"] else 0.0)
             tg = f"bo{n}_{k}"
             for t in (kk, kk + 1):
                 if t < len(tsq) and tuple(tsq[t]) == (jj, ii): tags(t)[5] = tg

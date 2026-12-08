@@ -114,7 +114,9 @@ def test_open_doors_let_water_in_and_barriers_keep_it_out(A, G, tmp_path, monkey
     bid = ib.save(A2, f, ib.check(f, A2, G), "Test house"); areas.build_mesh(A2)
     import openswmm.engine as eng
     depth, walls = {}, {}
-    for case, extra in (("open", dict(bld_doors="open")), ("barrier", dict(bld_doors="open", bld_barrier=0.6))):
+    resist = [dict(type="resist", height=0.6, pts=A2["poly_bng"][:-1])]              # property resilience, drawn
+    for case, extra in (("open", dict(bld_doors="open")), ("barrier", dict(bld_doors="open", bld_barrier=0.6)),
+                        ("guards", dict(bld_doors="open", measures=resist, use_measures=True))):
         q, _ = core.validate(A2, dict(depth=80, duration=60, profile="centre", soil="wet", sim=1.25, **extra))
         run = tmp_path / case; run.mkdir(); monkeypatch.chdir(run)
         forcing = core.write_inp(A2, q, run / "model.inp", "model.h5")
@@ -126,7 +128,7 @@ def test_open_doors_let_water_in_and_barriers_keep_it_out(A, G, tmp_path, monkey
         r = ib.report(A2, run, bid)
         assert any(d["margin"] is not None and d["margin"] < 0 for d in r["doors"])   # water does rise above a threshold
         depth[case] = max(s["max_depth"] for s in r["spaces"]); walls[case] = r["walls"]
-    assert depth["open"] > 0.05 and depth["barrier"] < 0.01
+    assert depth["open"] > 0.05 and depth["barrier"] < 0.01 and depth["guards"] < 0.01
     # with barriers the inside stays dry, so the difference across the walls is the full depth outside above the floor
     assert walls["barrier"]["max_diff"] >= walls["open"]["max_diff"] - 0.01 and walls["barrier"]["max_diff"] < 0.8
 

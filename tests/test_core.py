@@ -261,3 +261,18 @@ def test_pond_and_trench_levels():
     assert np.allclose(vz[:2], 10.2 - 1.0)                              # floor 1 m below the spill (10.2)
     band = 2 * max(0.5, 5.0 * 0.75)
     assert vz[3] == pytest.approx(9.0 - 2.0 * core.TRENCH_VOIDS * 1.0 / band) and vz[4] == 9.0
+
+
+def test_property_resilience_damage(preset):
+    """Flood doors and guards: no damage while the water stays below their height, the usual damage above it;
+    resilient repairs: that share less. Both found per building from the outline drawn."""
+    import numpy as np, core
+    b = dict(type="residential", area=100.0)
+    full = core.building_damage(0.5, b)
+    assert full > 0 and core.building_damage(0.5, b, pfr=(0.6, 0)) == 0
+    assert core.building_damage(0.8, b, pfr=(0.6, 0)) == core.building_damage(0.8, b)       # overtopped
+    assert core.building_damage(0.5, b, pfr=(0, 30)) == pytest.approx(full * 0.7)
+    [m] = core.check_measures(preset, [dict(type="resist", height=1.0, pts=preset["poly_bng"][:-1])])
+    assert m["height"] == core.PFR_MAX_HEIGHT                                  # capped at 0.6 m
+    got = core.pfr_by_building(preset, [m], None)
+    assert len(got) > 10 and all(v == (0.6, 0.0) for v in got.values())

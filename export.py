@@ -59,7 +59,7 @@ def _grids(res, A):
     return md, mv, hz, keep, m
 
 
-def _buildings(A, md, keep):
+def _buildings(A, md, keep, measures=None):
     """Per building: footprint, type, deepest water beside it, estimated damage (JRC, as in the results)."""
     from scipy import ndimage
     from shapely import wkt as _wkt
@@ -67,11 +67,12 @@ def _buildings(A, md, keep):
     bid = np.load(cache / "bld_ids.npy"); meta = json.loads((cache / "bld_meta.json").read_text())
     around = ndimage.maximum_filter(np.where(keep, md, 0), size=3)
     ids = np.unique(bid[bid > 0]); depth = dict(zip(ids.tolist(), np.asarray(ndimage.maximum(around, labels=bid, index=ids)).tolist()))
+    pfr = core.pfr_by_building(A, measures, bid.shape)                  # property resilience, as in the results
     rows = []
     for k, b in enumerate(meta, 1):
         if "wkt" not in b: continue
         dv = float(depth.get(k, 0.0)); t = b.get("type", "residential")
-        dmg = float(np.interp(min(dv, 6.0), core.JRC_DEPTH, core.JRC_EUROPE[t])) * core.JRC_UK_MAX[t] * b["area"] if dv > 0.02 and k in depth else 0.0
+        dmg = core.building_damage(dv, b, 1.0, pfr.get(k, (0.0, 0.0))) if k in depth else 0.0
         rows.append(dict(geom=_wkt.loads(b["wkt"]), type=t, name=b.get("name") or "", area_m2=b["area"],
                          modelled=k in depth, depth_beside_m=round(dv, 2), damage_eur=round(dmg), affected=dv > 0.3))
     return rows
@@ -163,7 +164,7 @@ def gis(run, epsg=27700):
     gp = work / "flood_results.gpkg"
     lay = lambda name, rows, kind: _write_layer(gp, name, rows, kind, epsg)
     lay("area_outline", [dict(geom=Polygon(A["poly_bng"]), area=A["name"], run=res.get("run", run.name))], "Polygon")
-    lay("buildings", _buildings(A, md, keep), "Polygon")
+    lay("buildings", _buildings(A, md, keep, q.get("measures")), "Polygon")
     roads, sites = _roads_sites(A, md, keep)
     lay("roads_flooded", roads, "LineString")
     lay("key_sites", sites, "Point")
