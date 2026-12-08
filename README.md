@@ -7,7 +7,7 @@ natural flood management, sustainable drainage and property flood resilience), b
 or buildings (IFC models, laser or drone point clouds, phone scans), and compare the results: depths, hazard to
 people, buildings, roads and key sites affected, water getting into buildings, and indicative damage.
 
-![3D view of Jesmond Vale, Newcastle, during a flood, with an added building marked](docs/images/3d-view.png)
+![3D view of Jesmond Vale, Newcastle, an hour into a flood, with the measures bar above it and an added building marked](docs/images/3d-view.png)
 
 > **Important.** Results are indicative and come from a simplified model: no sewer network unless you import one,
 > many river beds are assumed, and how water gets into buildings rests on published but limited evidence. Use them
@@ -73,12 +73,13 @@ people, buildings, roads and key sites affected, water getting into buildings, a
 
 <p>
   <img src="docs/images/results.png" width="32%" alt="Results window: flood extent, depths, hazard and what the drainage network took in">
-  <img src="docs/images/building-report.png" width="32%" alt="Building report: water at each door against its threshold and inside each room">
+  <img src="docs/images/building-report.png" width="32%" alt="Building report: water at each door against its threshold, inside each room, and the property resilience advice">
   <img src="docs/images/drainage-check.png" width="32%" alt="Drainage import check: repairs offered for the user to accept">
 </p>
 
-*Left to right: a run's results, the report for an added building (water at each door and inside each room), and
-the check of an imported drainage network (repairs need your consent).*
+*Left to right: a run's results, the report for an added building (water at each door and inside each room, and
+what suits each room and how long there is to act), and the check of an imported drainage network (repairs need
+your consent).*
 
 ## Getting started
 
@@ -108,6 +109,8 @@ measures your computer's speed in the background (about a minute) to size its ru
   measure, and draw it on the model; **Back** goes up a level and **Placed** lists what you have drawn. Hover over
   a tile for what it does and where its defaults come from. **This building**, under property resilience, holds
   the survey and fitted measures for an added building.
+
+  <img src="docs/images/measures-bar.png" width="60%" alt="The measures bar: the four kinds of measure, the natural flood management groups, and the river and floodplain measures">
 - **Results** lists everything a run measured, with a **Building** tab for each added building.
 
 **Optional: river flows in Wales.** Recorded runs on Welsh estuaries can use Natural Resources Wales river
