@@ -319,3 +319,16 @@ def test_beaver_dams_follow_woody_cover(tmp_path):
     bv = dict(type="beaver", pts=[at(-40), at(40)], density=10)
     assert core.check_measures(A, [dict(bv, wood_weight=1.0)])[0]["dams"] == []
     assert len(core.check_measures(A, [dict(bv, wood_weight=0.0)])[0]["dams"]) == 4
+
+
+def test_offline_storage_bund_with_a_lower_inlet_towards_the_river():
+    import numpy as np, core
+    A = dict(H=5.0, poly_bng=[[-100, -100], [100, -100], [100, 100], [-100, 100]])
+    [m] = core.check_measures(A, [dict(type="offline", pts=[[0, 0], [40, 0], [40, 40], [0, 40]], bund=1.5, inlet=0.4, inlet_width=10)])
+    ring_pts = [[20, -3], [20, 43], [-3, 20], [43, 20]]                    # just outside each side
+    xy = np.array(ring_pts + [[20, -20]], float); z = np.full(len(xy), 10.0)
+    chan = np.array([False] * 4 + [True])                                   # the river to the south
+    vz = core.apply_measures(dict(H=5.0), xy, z.copy(), [m], chan_vertex=chan)
+    assert vz[0] == pytest.approx(10.4) and all(v == pytest.approx(11.5) for v in vz[1:4]) and vz[4] == 10.0
+    [g] = core.check_measures(A, [dict(type="gully", pts=[[0, 0], [100, 0]], spacing=25)])
+    assert [d["at"] for d in g["dams"]] == [12.5, 37.5, 62.5, 87.5]

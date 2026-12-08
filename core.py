@@ -119,9 +119,11 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "soil": "Soil management", "blueroof": "Blue roofs", "butts": "Water butts",
                  "pond": "Retention pond or wetland", "trench": "Infiltration trench",
                  "resist": "Flood doors and guards", "recover": "Resilient repairs", "pfrbld": "Property resilience for one building",
-                 "culvup": "Culvert upsizing", "daylight": "De-culverting", "beaver": "Beavers"}
+                 "culvup": "Culvert upsizing", "daylight": "De-culverting", "beaver": "Beavers",
+                 "wcross": "Cross-slope woodland", "wflood": "Floodplain woodland", "wripar": "Riparian woodland",
+                 "offline": "Offline storage area", "raf": "Run-off attenuation feature", "gully": "Gully blocking"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond",
-              "resist", "recover", "pfrbld"}
+              "resist", "recover", "pfrbld", "wflood", "offline"}
 # Property flood resilience (CIRIA C790): resistance keeps water out up to a height (the Environment Agency says PFR
 # is generally designed for no more than 600 mm, beyond which holding water back risks the structure); recoverability
 # limits the damage once water is in (the reduction is the user's estimate: no per-flood figure is established)
@@ -141,7 +143,9 @@ SUDS = {"perm": ((150, 40, 3), 0.015), "raing": ((200, 50, 3), 0.10), "swale": (
         # retention ponds hold permanent water (barely any infiltration); wetlands as well, but with vegetation:
         # Chow (1959) very weedy reaches, normal n 0.10. Infiltration trenches: gravel over native soil, assumed
         # as rain gardens
-        "pond": ((0.1, 0.1, 1), 0.035), "wetl": ((0.1, 0.1, 1), 0.10), "trench": ((200, 50, 3), 0.03)}
+        "pond": ((0.1, 0.1, 1), 0.035), "wetl": ((0.1, 0.1, 1), 0.10), "trench": ((200, 50, 3), 0.03),
+        # floodplain woodland: Chow (1959) dense willows in summer, normal n 0.15; infiltration as woodland
+        "fwood": ((120, 25, 3), 0.15)}
 TRENCH_VOIDS = 0.3                     # share of a gravel trench's volume that holds water
 SOIL_SCALE = {"dry": 1.3, "normal": 1.0, "wet": 0.5}
 # Woody debris dams: wood packed into the channel down to the bed, modelled as a band of rough ground across the
@@ -202,6 +206,19 @@ def check_measures(A, ms):
             c["leak"] = lim("leak", BEAVER_LEAK, 0.0, LEAKY_OPEN_H); c["seed"] = int(lim("seed", 1, 0, 1e6))
             c["wood_weight"] = lim("wood_weight", BEAVER_WOOD_WEIGHT, 0.0, 1.0)
             c["dams"] = beaver_dams(A, c) if A.get("dir") else []
+        elif t in ("wcross", "wripar"):   # woodland strips: across the slope, or along the banks
+            c["width"] = lim("width", 20.0 if t == "wcross" else 10.0, 3.0, 100.0)
+        elif t == "offline":        # bunded storage beside the river, filled over a lower inlet on the river side
+            c["bund"] = lim("bund", 1.5, 0.3, 5.0); c["inlet"] = lim("inlet", 0.5, 0.0, 4.0)
+            c["inlet_width"] = lim("inlet_width", 10.0, 2.0, 50.0)
+            if c["inlet"] >= c["bund"]: c["inlet"] = c["bund"] * 0.5
+        elif t == "raf":            # a bund across a run-off path, a pipe through its foot
+            c["height"] = lim("height", 1.0, 0.2, 3.0); c["pipe"] = lim("pipe", 0.15, 0.05, LEAKY_OPEN_H)
+            c["dams"] = [dict(type="leaky", beaver=True, single=True, pts=c["pts"], height=c["height"], gap=c["pipe"],
+                              pipe=c["pipe"], above=0.0, at=0.0)]
+        elif t == "gully":          # small dams along a gully or ditch
+            c["spacing"] = lim("spacing", 20.0, 5.0, 200.0); c["height"] = lim("height", 0.3, 0.1, 1.5)
+            c["leak"] = lim("leak", 0.05, 0.0, LEAKY_OPEN_H); c["dams"] = gully_dams(A, c)
         elif t == "daylight":       # the open stream's real width and bank height above its bed
             c["width"] = lim("width", 2.0, 0.5, 20.0); c["depth"] = lim("depth", 1.0, 0.3, 5.0)
         elif t == "recover": c["reduction"] = lim("reduction", 30.0, 0.0, 80.0)          # % less damage once water is in
@@ -247,9 +264,10 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     H = A["H"]
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
-    measures = [d for m in measures for d in (m.get("dams", []) if m["type"] == "beaver" else [m])]   # beavers: their dams
+    measures = [d for m in measures for d in (m.get("dams", []) if m["type"] in DAM_TYPES else [m])]   # their dams
     for m in measures:
-        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover", "pfrbld", "culvup", "daylight"):
+        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover", "pfrbld", "culvup", "daylight",
+                         "wcross", "wripar", "wflood"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -279,6 +297,23 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
             near = d <= band / 2
             vz[near] = np.minimum(vz[near], ground[near] - m["depth"] * TRENCH_VOIDS * m["width"] / band)
             continue
+        if m["type"] == "offline":
+            # a bund round the area, lower at an inlet on the side nearest the river: it fills only once the river
+            # rises over the inlet, and drains back over it as the river falls
+            g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
+            d = shapely.distance(g.exterior, pts); ring = (~inside) & (d <= H * 1.2)
+            if not ring.any():
+                continue
+            vz[ring] = np.maximum(vz[ring], ground[ring] + m["bund"])
+            ri = np.nonzero(ring)[0]
+            if chan_vertex is not None and chan_vertex.any():
+                from scipy.spatial import cKDTree
+                dd = cKDTree(vxy[chan_vertex]).query(vxy[ri])[0]; at_ = vxy[ri[np.argmin(dd)]]
+            else:
+                at_ = vxy[ri[np.argmin(ground[ri])]]                     # no river: the lowest side
+            inl = ri[((vxy[ri] - at_) ** 2).sum(1) <= (m["inlet_width"] / 2) ** 2]
+            vz[inl] = ground[inl] + m["inlet"]
+            continue
         if m["type"] in ("basin", "pond"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
             if not inside.any():
@@ -295,6 +330,8 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
             if not near.any():
                 continue
             m.update(leaky_levels(m, vxy[near], ground[near]))
+            if m.get("single"):                              # a single pipe at the lowest point along the bund
+                k_ = np.argmin(ground[near]); m["low_at"] = float(g.project(shapely.Point(*vxy[near][k_])))
             vz[near] = np.maximum(vz[near], m["crest"])     # openings under it are 1D links (_structures)
             continue
         if m["type"] == "embankment":
@@ -372,6 +409,19 @@ def daylight(vxy, vz, ground, c, m, H, X0, Y1):
 # in HEC-RAS, and placed where dam-building is likelier: gentle and narrow reaches (two of the factors of the Beaver
 # Dam Capacity model), at random with a seed so a layout can be repeated or varied.
 BEAVER_DENSITY, BEAVER_HEIGHT, BEAVER_LEAK = 1.0, 0.6, 0.1
+DAM_TYPES = ("beaver", "raf", "gully")    # measures made of dams (leaky weirs built up from the ground)
+
+
+def gully_dams(A, m):
+    """Gully blocking: a small dam across the gully every `spacing` metres along the line drawn."""
+    from shapely.geometry import LineString
+    H = A.get("H", 5.0); g = LineString(m["pts"]); out = []
+    for s in np.arange(m["spacing"] / 2, g.length, m["spacing"]):
+        p = g.interpolate(s); a = g.interpolate(min(s + 1, g.length)); b = g.interpolate(max(s - 1, 0))
+        tx, ty = a.x - b.x, a.y - b.y; n_ = np.hypot(tx, ty) or 1; nx, ny = -ty / n_, tx / n_; half = 2 * H
+        out.append(dict(type="leaky", beaver=True, pts=[[p.x - nx * half, p.y - ny * half], [p.x + nx * half, p.y + ny * half]],
+                        height=m["height"], gap=m["leak"], above=0.0, at=round(float(s), 1)))
+    return out
 # Woody cover beside the river, as in the Beaver Forage Index (Graham et al. 2020): how much of the ground within 10 m
 # (streamside) and 40 m (riparian) of the banks, over 50 m up and down the river, is woodland or scrub. From the
 # trees the 3D view finds in the LiDAR surface model (each taken as a crown of BEAVER_CROWN m radius, assumed) and
@@ -1024,7 +1074,7 @@ def _structures(A, q, lines, cache):
     input-file lines and the triangle tags used for the links."""
     import shapely
     from shapely.geometry import LineString
-    ms = [m for m in (q.get("measures") or []) if m["type"] in ("tank", "pump", "gate", "leaky", "beaver")]
+    ms = [m for m in (q.get("measures") or []) if m["type"] in ("tank", "pump", "gate", "leaky") + DAM_TYPES]
     out = dict(junctions=[], outfalls=[], storage=[], orifices=[], pumps=[], conduits=[], xsections=[], curves=[], controls=[],
                coords=[], nodemap=[], culverts=[])
     mf = cache / "mesh_meta.json"
@@ -1049,7 +1099,7 @@ def _structures(A, q, lines, cache):
                     k = first.get((j, i))
                     if k is None or (j, i) in avoid: continue
                     if keep_clear is not None and keep_clear(X0 + (i + .5) * H, Y1 - (j + .5) * H): continue
-                    if tri[k][5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer", "soil", "pond", "wetl", "trench"):
+                    if tri[k][5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer", "soil", "pond", "wetl", "trench", "fwood"):
                         d = (j - j0) ** 2 + (i - i0) ** 2
                         if best is None or d < best[0]: best = (d, j, i)
             if best: return best[1], best[2]
@@ -1120,7 +1170,7 @@ def _structures(A, q, lines, cache):
         out["xsections"].append(f"CV{k} CIRCULAR {we:.3f} 0 0 0 1" if shp == "circular" else f"CV{k} RECT_CLOSED {he:.3f} {we:.3f} 0 0 1")
         out["culverts"].append(dict(id=c["id"], name=c["name"], shape=shp, width=w, height=h, source=src, modelled=True, link=f"CV{k}"))
     rules, n = [], 0
-    ms = [d for m in ms for d in (m.get("dams", []) if m["type"] == "beaver" else [m])]          # beavers: their dams
+    ms = [d for m in ms for d in (m.get("dams", []) if m["type"] in DAM_TYPES else [m])]          # their dams
     for m in ms:
         n += 1
         if m["type"] == "tank":
@@ -1151,7 +1201,7 @@ def _structures(A, q, lines, cache):
             # Openings under the barrier wherever the ground either side is below the bank tops (the channel): a
             # chamber each side joined by an opening the height of the gap, laid out as for gates (always open).
             ln = LineString(m["pts"]); L = ln.length; k = 0
-            for s in np.arange(H / 2, L, H):
+            for s in ([min(max(m.get("low_at", L / 2), H / 2), L - H / 2)] if m.get("single") else np.arange(H / 2, L, H)):
                 p = ln.interpolate(s); a = ln.interpolate(min(s + 1, L)); b_ = ln.interpolate(max(s - 1, 0))
                 dx, dy = a.x - b_.x, a.y - b_.y; nn = math.hypot(dx, dy) or 1; nx, ny = -dy / nn, dx / nn
                 near_line = lambda x, y, ln=ln: ln.distance(shapely.Point(x, y)) < H * 1.6
@@ -1166,7 +1216,8 @@ def _structures(A, q, lines, cache):
                 # One opening per channel cell, no larger than a gate's (LEAKY_OPEN_H x LEAKY_OPEN_W): larger or
                 # side-by-side openings made the coupling oscillate (tested), so a wide or tall gap passes less here
                 # than it would in the river, and the barrier holds back somewhat more than a real one.
-                oh, ow = min(m["gap_used"], LEAKY_OPEN_H), min(LEAKY_OPEN_W, H); inv = min(za, zb) - oh - 0.1
+                oh, ow = min(m["gap_used"], LEAKY_OPEN_H), (m["pipe"] if m.get("single") else min(LEAKY_OPEN_W, H))
+                inv = min(za, zb) - oh - 0.1
                 out["storage"] += [f"{la} {inv:.3f} {za - inv:.3f} 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0",
                                    f"{lb} {inv:.3f} {zb - inv:.3f} 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0"]
                 link(f"l{n}a{k}", *ca, la, oh * ow); link(f"l{n}b{k}", *cb, lb, oh * ow)
@@ -1246,7 +1297,7 @@ def _apply_surface_measures(A, q, lines, cache):
     roughness). Only ordinary ground is changed (not rivers, roof drains, inflows or the burst). Woody debris dams
     only raise the roughness, of river cells too."""
     tagfor = {"permeable": "perm", "raingarden": "raing", "swale": "swale", "trees": "wood", "hedge": None, "soil": "soil",
-              "pond": None, "trench": "trench"}
+              "pond": None, "trench": "trench", "wcross": "wood", "wripar": "wood", "wflood": "fwood"}
     ms = [m for m in (q.get("measures") or []) if m["type"] in tagfor]
     dams = [m for m in (q.get("measures") or []) if m["type"] == "debris"]
     if not ms and not dams:
@@ -1259,7 +1310,7 @@ def _apply_surface_measures(A, q, lines, cache):
         n_ = DEBRIS_N[m["density"]]; cells = _measure_cells(A, m, (A["NY"], A["NX"]))
         for k in np.nonzero(cells[tsq[:, 0], tsq[:, 1]])[0]:
             parts = lines[t0 + k].split()
-            if len(parts) >= 6 and parts[5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer", "soil", "pond", "wetl", "trench"):
+            if len(parts) >= 6 and parts[5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer", "soil", "pond", "wetl", "trench", "fwood"):
                 parts[3] = f"{max(float(parts[3]), n_):.3f}"; lines[t0 + k] = " ".join(parts)
     for m in ms:
         tag = tagfor[m["type"]] or {"wetland": "wetl"}.get(m["kind"], m["kind"]); cells = _measure_cells(A, m, (A["NY"], A["NX"]))

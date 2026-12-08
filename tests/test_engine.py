@@ -340,3 +340,35 @@ def test_beavers_build_dams_that_hold_water_back(tmp_path, monkeypatch):
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
     flows = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+LO\d+_\d+\s+ORIFICE\s+[\d.]", l)]
     assert flows and max(flows) < 12                                         # leaks without oscillating
+
+
+@pytest.mark.engine
+def test_woodland_offline_storage_runoff_features_and_gully_blocks(tmp_path, monkeypatch):
+    """Cross-slope, riparian and floodplain woodland retag their cells; an offline storage area gets a bund with a
+    lower inlet on the river side; a run-off attenuation feature is a bund with one pipe at its lowest point; gully
+    blocks are small dams at the spacing set. A rain-and-river run's water balance closes."""
+    import re, sys, numpy as np, core, areas
+    from pathlib import Path
+    A = areas.load("jesmond-vale"); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    sys.path.insert(0, str(Path(__file__).parent)); from _river import reach
+    j, i, (dj, di), (pj, pi), wet = reach(A, np.load(Path(A["dir"]) / "cache" / "mesh.npz"))
+    side = max(wet) + 4                                                      # on the floodplain beside the reach
+    at = lambda t, o=side: [X0 + (i + pi * o + di * t + .5) * H, Y1 - (j + pj * o + dj * t + .5) * H]
+    ms = [dict(type="wcross", pts=[at(-30, side + 6), at(-30, side + 14)]),
+          dict(type="wripar", pts=[at(-20), at(-10)]),
+          dict(type="wflood", pts=[at(0), at(6), at(6, side + 5), at(0, side + 5)]),
+          dict(type="offline", pts=[at(10), at(18), at(18, side + 6), at(10, side + 6)], bund=1.5, inlet=0.4),
+          dict(type="raf", pts=[at(25, side + 2), at(25, side + 10)], height=1.0, pipe=0.15),
+          dict(type="gully", pts=[at(30, side + 2), at(40, side + 2)], spacing=20)]
+    q, _ = core.validate(A, dict(depth=30, duration=60, profile="centre", sim=1.0, inflow="base", base_q=4, measures=ms, use_measures=True))
+    gl = next(m for m in q["measures"] if m["type"] == "gully"); assert 2 <= len(gl["dams"]) <= 3          # every 20 m along ~50 m
+    inp = tmp_path / "m.inp"; core.write_inp(A, q, inp, "m.h5"); text = inp.read_text()
+    tags = {l.split()[5] for l in text.split("[2D_TRIANGLES]")[1].split("[")[0].split("\n") if len(l.split()) >= 6}
+    assert {"wood", "fwood"} <= tags and "fwood HORTON" in text
+    raf = next(m for m in q["measures"] if m["type"] == "raf")["dams"][0]
+    assert raf["crest"] == pytest.approx(raf["bed"] + 1.0, abs=1e-3)
+    assert text.count("RECT_CLOSED 0.15 0.15") == 1                         # one pipe through the bund
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
