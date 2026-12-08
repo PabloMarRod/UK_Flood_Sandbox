@@ -339,3 +339,23 @@ def test_river_restoration_settings():
     A = dict(H=5.0, poly_bng=[[-100, -100], [300, -100], [300, 100], [-100, 100]])
     [m] = core.check_measures(A, [dict(type="remeander", pts=[[0, 0], [100, 50], [200, 0]], block_old="")])
     assert (m["width"], m["depth"], m["block_old"], m["dams"]) == (3.0, 1.0, False, [])
+
+
+def test_coast_and_estuary_measures():
+    """Saltmarsh and seagrass make the estuary reaches under them rougher; managed realignment lowers a defence to
+    the ground behind it; nourishment raises the ground over an area."""
+    import numpy as np, core, estuary
+    A = dict(H=5.0, poly_bng=[[-100, -100], [300, -100], [300, 100], [-100, 100]])
+    sm, sg, rl, nr = core.check_measures(A, [
+        dict(type="saltmarsh", pts=[[0, -50], [100, -50], [100, 50], [0, 50]]),
+        dict(type="seagrass", pts=[[50, -50], [200, -50], [200, 50], [50, 50]], n=0.05),
+        dict(type="realign", pts=[[0, 0], [20, 0]], width=10),
+        dict(type="nourish", pts=[[0, 60], [40, 60], [40, 90], [0, 90]], height=1.5)])
+    assert sm["n"] == core.COAST_N["saltmarsh"] and sg["n"] == 0.05
+    st = [dict(x=x, y=0.0) for x in (0, 50, 100, 150, 250)]
+    links = [(k, k + 1, 50.0) for k in range(4)]
+    rough = estuary._vegetated(dict(measures=[sm, sg]), st, links)
+    assert rough == {0: 0.06, 1: 0.06, 2: 0.05}                             # midpoints at 25, 75, 125 m; 200 m is outside
+    xy = np.array([[10, 0], [10, 4], [10, 70], [10, 95]], float); z = np.array([12.0, 9.0, 8.0, 8.0])   # defence, ground behind
+    vz = core.apply_measures(dict(H=5.0), xy, z.copy(), [rl, nr])
+    assert vz[0] == 9.0 and vz[1] == 9.0 and vz[2] == 9.5 and vz[3] == 8.0

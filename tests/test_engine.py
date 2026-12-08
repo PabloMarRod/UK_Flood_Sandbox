@@ -451,3 +451,19 @@ def test_new_course_stays_in_bank_then_overtops(tmp_path, monkeypatch):
     dry, active_low, n = res[1]; wet_, active_high, _ = res[20]
     assert dry < 0.05 and active_low <= n // 4                              # in bank: floodplain dry, weirs quiet
     assert wet_ > 0.5 and active_high >= 3 * n // 4                         # overtopped: spreads, weirs all along
+
+
+@pytest.mark.engine
+def test_saltmarsh_damps_the_tide_up_the_estuary(tmp_path):
+    """Saltmarsh drawn over the lower third of the Tyne estuary makes those reaches rougher: the tide upstream of it
+    rises a little less and falls a little less, with the estuary model's balance intact."""
+    import numpy as np, estuary
+    st = estuary.geometry("tyne")["stations"]; k0 = int(len(st) * 2 / 3)
+    xs = np.array([s["x"] for s in st[k0:]]); ys = np.array([s["y"] for s in st[k0:]])
+    box = [[xs.min() - 500, ys.min() - 500], [xs.max() + 500, ys.min() - 500], [xs.max() + 500, ys.max() + 500], [xs.min() - 500, ys.max() + 500]]
+    q = dict(sim=13, tide_mode="synthetic", tide_hw=2.5, tide_lw=-2.0, tide_hw_time=360, river_base=40, river_mode="base")
+    a = estuary.run("tyne", dict(q, measures=[]), tmp_path / "a")
+    b = estuary.run("tyne", dict(q, measures=[dict(type="saltmarsh", pts=box, n=0.06)]), tmp_path / "b")
+    k = k0 - 1
+    assert b["heads"][:, k].max() < a["heads"][:, k].max() - 0.01 and b["heads"][:, k].min() > a["heads"][:, k].min() + 0.05
+    assert abs(b["routing_error"]) < 1.0

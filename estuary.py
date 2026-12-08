@@ -627,8 +627,9 @@ def build_inp(eid, q, path, status=lambda m: None, spinup_min=1440, override=Non
         if k != mouth:
             o.append(f"N{k} {beds[k]:.2f} {cfg['bank_height']:.1f} 0 0 {s['width'] * sp / 2:.0f}")
     o += ["", "[OUTFALLS]", f"N{mouth} {beds[mouth]:.2f} TIMESERIES TIDE", "", "[CONDUITS]"]
+    rough = _vegetated(q, st, links)                     # saltmarsh, mudflats or seagrass drawn over the estuary
     for c, (a, b, L) in enumerate(links):
-        o.append(f"C{c} N{a} N{b} {L:.1f} {cfg['manning']} {beds[a]:.2f} {beds[b]:.2f} 0")
+        o.append(f"C{c} N{a} N{b} {L:.1f} {max(cfg['manning'], rough.get(c, 0.0)):.3f} {beds[a]:.2f} {beds[b]:.2f} 0")
     o += ["", "[XSECTIONS]"] + [f"C{c} RECT_OPEN {cfg['bank_height']:.1f} {(st[a]['width'] + st[b]['width']) / 2:.1f} 0 0 1"
                                  for c, (a, b, L) in enumerate(links)]
     o += ["", "[INFLOWS]"]; ts = ["", "[TIMESERIES]"]
@@ -645,6 +646,19 @@ def build_inp(eid, q, path, status=lambda m: None, spinup_min=1440, override=Non
     o += ts + ["", "[COORDINATES]"] + [f"N{k} {s['x']:.1f} {s['y']:.1f}" for k, s in enumerate(st)]
     Path(path).write_text("\n".join(o) + "\n")
     return m, tide, flows, sources
+
+
+def _vegetated(q, st, links):
+    """Conduit -> Manning n for the reaches whose midpoint lies in a saltmarsh/mudflat or submerged vegetation area
+    drawn in this scenario (the highest where several overlap)."""
+    from shapely.geometry import Polygon, Point
+    areas_ = [(Polygon(m["pts"]), m["n"]) for m in (q.get("measures") or []) if m.get("type") in ("saltmarsh", "seagrass")]
+    out = {}
+    for c, (a, b, _) in enumerate(links):
+        mid = Point((st[a]["x"] + st[b]["x"]) / 2, (st[a]["y"] + st[b]["y"]) / 2)
+        for g, n in areas_:
+            if g.contains(mid): out[c] = max(out.get(c, 0.0), n)
+    return out
 
 
 def run(eid, q, workdir, status=lambda m: None, spinup_min=1440, override=None, name="estuary"):

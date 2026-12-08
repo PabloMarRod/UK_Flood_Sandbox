@@ -323,8 +323,8 @@ window.V3 = (() => {
                 permeable: 0xd4a83a, raingarden: 0x3f9a4a, swale: 0x2f9f9a, trees: 0x2f6f2f, greenroof: 0x7fc04a,
                 tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e, leaky: 0x7a5230, debris: 0x5e4426, reconnect: 0xc99a4b, hedge: 0x3f6b2a, buffer: 0x9cc56a, soil: 0x8a6a3a,
                 blueroof: 0x4a7fc0, butts: 0x5a6f8a, pond: 0x2c7fa8, trench: 0x8c8c6a, resist: 0x6c4a7e, recover: 0x9a7ab0, pfrbld: 0x6c4a7e, culvup: 0x3d5a80, daylight: 0x2f9fb0, beaver: 0x8a5a2b,
-                wcross: 0x2f6f2f, wflood: 0x1f5a3a, wripar: 0x3f7f3a, offline: 0x41606e, raf: 0x7a6a3a, gully: 0x6b4f2a, remeander: 0x3f8fc0};
-  const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond', 'resist', 'recover', 'pfrbld', 'wflood', 'offline']);
+                wcross: 0x2f6f2f, wflood: 0x1f5a3a, wripar: 0x3f7f3a, offline: 0x41606e, raf: 0x7a6a3a, gully: 0x6b4f2a, remeander: 0x3f8fc0, saltmarsh: 0x7d9a4a, seagrass: 0x2f7a6a, realign: 0xa07a3a, nourish: 0xd9c27a};
+  const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond', 'resist', 'recover', 'pfrbld', 'wflood', 'offline', 'saltmarsh', 'seagrass', 'nourish']);
   function drawMeasures(list, draft) {
     if (!root) return;
     if (mGroup) root.remove(mGroup);
@@ -402,6 +402,7 @@ window.V3 = (() => {
         if (m.kind === 'buffer') strip(m.pts, 0.15, MCOL.buffer, 0.85, m.width); else strip(m.pts, 1.5, MCOL.hedge, 1);
       } else if (m.type === 'reconnect') { strip(m.pts, 0.25, MCOL.reconnect, 0.8, m.width);  // the lowered stretch of bank
       } else if (m.type === 'wcross' || m.type === 'wripar') { strip(m.pts, 0.4, MCOL[m.type], 0.85, m.width);
+      } else if (m.type === 'realign') { strip(m.pts, 0.15, MCOL.realign, 0.85, m.width);   // the opened stretch
       } else if (m.type === 'remeander') { strip(m.pts, 0.15, MCOL.remeander, 0.85, Math.max(m.width, 2));   // the new course
       } else if (m.type === 'raf') { strip(m.pts, m.height, MCOL.raf, 1);
       } else if (m.type === 'gully') { strip(m.pts, 0.2, MCOL.gully, 0.8, 4);

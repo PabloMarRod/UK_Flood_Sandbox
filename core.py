@@ -122,9 +122,10 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "culvup": "Culvert upsizing", "daylight": "De-culverting", "beaver": "Beavers",
                  "wcross": "Cross-slope woodland", "wflood": "Floodplain woodland", "wripar": "Riparian woodland",
                  "offline": "Offline storage area", "raf": "Run-off attenuation feature", "gully": "Gully blocking",
-                 "remeander": "River restoration"}
+                 "remeander": "River restoration", "saltmarsh": "Saltmarsh and mudflat restoration",
+                 "seagrass": "Submerged aquatic vegetation", "realign": "Managed realignment", "nourish": "Beach nourishment or dunes"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond",
-              "resist", "recover", "pfrbld", "wflood", "offline"}
+              "resist", "recover", "pfrbld", "wflood", "offline", "saltmarsh", "seagrass", "nourish"}
 # Property flood resilience (CIRIA C790): resistance keeps water out up to a height (the Environment Agency says PFR
 # is generally designed for no more than 600 mm, beyond which holding water back risks the structure); recoverability
 # limits the damage once water is in (the reduction is the user's estimate: no per-flood figure is established)
@@ -220,6 +221,12 @@ def check_measures(A, ms):
         elif t == "gully":          # small dams along a gully or ditch
             c["spacing"] = lim("spacing", 20.0, 5.0, 200.0); c["height"] = lim("height", 0.3, 0.1, 1.5)
             c["leak"] = lim("leak", 0.05, 0.0, LEAKY_OPEN_H); c["dams"] = gully_dams(A, c)
+        elif t in ("saltmarsh", "seagrass"):   # vegetation over the estuary: rougher reaches in its 1D model
+            c["n"] = lim("n", COAST_N[t], 0.02, 0.2)
+        elif t == "realign":        # managed realignment: a breach in a defence, lowered to the ground behind it
+            c["width"] = lim("width", 20.0, 5.0, 200.0); c["depth"] = lim("depth", 5.0, 0.1, 10.0)
+        elif t == "nourish":        # beach nourishment or dunes: the ground raised over an area
+            c["height"] = lim("height", 1.0, 0.1, 5.0)
         elif t == "remeander":      # a new, winding course for the river between two points on it
             c["width"] = lim("width", 3.0, 0.5, 30.0); c["depth"] = lim("depth", 1.0, 0.3, 5.0)
             c["block_old"] = bool(m.get("block_old", True))
@@ -273,7 +280,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
                                               if m["type"] in DAM_TYPES else [m])]                     # their dams
     for m in measures:
         if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover", "pfrbld", "culvup", "daylight",
-                         "wcross", "wripar", "wflood", "remeander"):
+                         "wcross", "wripar", "wflood", "remeander", "saltmarsh", "seagrass"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -281,7 +288,10 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
                 inside &= chan_vertex                  # only the river channel itself is deepened
             vz[inside] = np.minimum(vz[inside], ground[inside] - m["depth"])
             continue
-        if m["type"] == "reconnect":
+        if m["type"] == "nourish":                          # sand added: the ground raised by `height`
+            inside = shapely.contains(Polygon(m["pts"]), pts)
+            vz[inside] = np.maximum(vz[inside], ground[inside] + m["height"]); continue
+        if m["type"] in ("reconnect", "realign"):
             # floodplain reconnection: the bank along the line lowered by up to `depth` across `width`, never below
             # the lowest ground beside it in that band (no ditch), and never the river channel itself
             g = LineString(m["pts"]); d = shapely.distance(g, pts)
@@ -425,7 +435,10 @@ def daylight(vxy, vz, ground, c, m, H, X0, Y1):
 # in HEC-RAS, and placed where dam-building is likelier: gentle and narrow reaches (two of the factors of the Beaver
 # Dam Capacity model), at random with a seed so a layout can be repeated or varied.
 BEAVER_DENSITY, BEAVER_HEIGHT, BEAVER_LEAK = 1.0, 0.6, 0.1
-DAM_TYPES = ("beaver", "raf", "gully", "remeander")   # measures made of (or including) dams built up from the ground
+DAM_TYPES = ("beaver", "raf", "gully", "remeander")
+# Coast and estuary: Manning n of reaches of the estuary's 1D model under saltmarsh and mudflats, or under submerged
+# vegetation (seagrass). No figure from the evidence directory; these defaults are assumptions, set by the user.
+COAST_N = {"saltmarsh": 0.06, "seagrass": 0.04}   # measures made of (or including) dams built up from the ground
 
 
 def remeander_plug(A, m):
