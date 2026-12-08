@@ -312,3 +312,31 @@ def test_culvert_upsizing_and_de_culverting(tmp_path, monkeypatch):
     assert "RECT_OPEN 1.000 2.000" in t_open                                # the stream at its own width, open
     assert dn_open > dn_small                                               # the open channel carries the river on
     print("FLOWS", q_small, q_big, "downstream depth", dn_small, dn_big, dn_open)
+
+
+@pytest.mark.engine
+def test_beavers_build_dams_that_hold_water_back(tmp_path, monkeypatch):
+    """Beavers on a stretch of the river: dams placed across the channel (as many as the density gives, repeatable
+    with the seed), built up from the bed as leaky weirs; the river still gets through and the balance closes."""
+    import re, numpy as np, core, areas
+    from pathlib import Path
+    A = areas.load("jesmond-vale"); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    sys.path.insert(0, str(Path(__file__).parent)); from _river import reach
+    j, i, (dj, di), (pj, pi), wet = reach(A, np.load(Path(A["dir"]) / "cache" / "mesh.npz"))
+    mid = (min(wet) + max(wet)) / 2
+    at = lambda t: [X0 + (i + pi * mid + di * t + .5) * H, Y1 - (j + pj * mid + dj * t + .5) * H]
+    stretch = [at(-40), at(40)]                                             # 400 m along the river
+    bv = dict(type="beaver", pts=stretch, density=10, height=0.6, leak=0.1, seed=3)
+    q, _ = core.validate(A, dict(depth=0, duration=60, profile="centre", sim=1.0, inflow="base", base_q=4, measures=[bv], use_measures=True))
+    dams = q["measures"][0]["dams"]
+    assert len(dams) == 4 and dams == core.check_measures(A, [bv])[0]["dams"]                 # 0.4 km x 10/km, repeatable
+    assert core.check_measures(A, [dict(bv, seed=4)])[0]["dams"] != dams                     # another layout
+    inp = tmp_path / "m.inp"; core.write_inp(A, q, inp, "m.h5"); text = inp.read_text()
+    assert all(d["crest"] == pytest.approx(d["bed"] + 0.6, abs=1e-3) for d in q["measures"][0]["dams"])
+    assert "LO1_0 " in text
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+    flows = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+LO\d+_\d+\s+ORIFICE\s+[\d.]", l)]
+    assert flows and max(flows) < 12                                         # leaks without oscillating

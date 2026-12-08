@@ -287,3 +287,13 @@ def test_culvert_measures_pick_the_nearest_culvert():
     up, dl = core.check_measures(A, [dict(type="culvup", pts=[[20, 10]], shape="oval", width=20),
                                      dict(type="daylight", pts=[[20, 10]])])
     assert (up["shape"], up["width"], up["height"]) == ("box", 10.0, 1.5) and (dl["width"], dl["depth"]) == (2.0, 1.0)
+
+
+def test_beaver_defaults_and_limits():
+    import core
+    A = dict(H=5.0, poly_bng=[[-50, -50], [600, -50], [600, 50], [-50, 50]])
+    [b] = core.check_measures(A, [dict(type="beaver", pts=[[0, 0], [500, 0]])])
+    assert (b["density"], b["height"], b["leak"], b["seed"]) == (core.BEAVER_DENSITY, core.BEAVER_HEIGHT, core.BEAVER_LEAK, 1)
+    assert 0.4 <= core.BEAVER_DENSITY <= 1.6 and 0.55 <= core.BEAVER_HEIGHT <= 0.97           # within the published ranges
+    [b] = core.check_measures(A, [dict(type="beaver", pts=[[0, 0], [500, 0]], density=99, height=9, leak=3)])
+    assert (b["density"], b["height"], b["leak"]) == (30.0, 2.0, core.LEAKY_OPEN_H)

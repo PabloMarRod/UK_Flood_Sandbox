@@ -119,7 +119,7 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "soil": "Soil management", "blueroof": "Blue roofs", "butts": "Water butts",
                  "pond": "Retention pond or wetland", "trench": "Infiltration trench",
                  "resist": "Flood doors and guards", "recover": "Resilient repairs", "pfrbld": "Property resilience for one building",
-                 "culvup": "Culvert upsizing", "daylight": "De-culverting"}
+                 "culvup": "Culvert upsizing", "daylight": "De-culverting", "beaver": "Beavers"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond",
               "resist", "recover", "pfrbld"}
 # Property flood resilience (CIRIA C790): resistance keeps water out up to a height (the Environment Agency says PFR
@@ -197,6 +197,10 @@ def check_measures(A, ms):
         elif t == "culvup":         # the culvert's new size
             c["shape"] = m.get("shape") if m.get("shape") in ("circular", "box") else "box"
             c["width"] = lim("width", 2.0, 0.3, 10.0); c["height"] = lim("height", 1.5, 0.3, 6.0)
+        elif t == "beaver":         # beavers on a stretch of river: how many dams, how high, how leaky, which layout
+            c["density"] = lim("density", BEAVER_DENSITY, 0.1, 30.0); c["height"] = lim("height", BEAVER_HEIGHT, 0.1, 2.0)
+            c["leak"] = lim("leak", BEAVER_LEAK, 0.0, LEAKY_OPEN_H); c["seed"] = int(lim("seed", 1, 0, 1e6))
+            c["dams"] = beaver_dams(A, c) if A.get("dir") else []
         elif t == "daylight":       # the open stream's real width and bank height above its bed
             c["width"] = lim("width", 2.0, 0.5, 20.0); c["depth"] = lim("depth", 1.0, 0.3, 5.0)
         elif t == "recover": c["reduction"] = lim("reduction", 30.0, 0.0, 80.0)          # % less damage once water is in
@@ -242,6 +246,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     H = A["H"]
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
+    measures = [d for m in measures for d in (m.get("dams", []) if m["type"] == "beaver" else [m])]   # beavers: their dams
     for m in measures:
         if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover", "pfrbld", "culvup", "daylight"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
@@ -358,6 +363,53 @@ def daylight(vxy, vz, ground, c, m, H, X0, Y1):
     return vz
 
 
+# Beavers: defaults from the literature where it gives one, all changeable. Dam density: catchment averages of 0.4 to
+# 1.6 dams per km in Great Britain, locally up to 30 (Graham et al. 2020, Eur J Wildl Res 66:42, doi:10.1007/s10344-
+# 020-01379-w); 1.0 here. Dam height: four dams in a Scottish beaver site were 0.55 to 0.97 m high (Needham, Beaver
+# Trust); 0.6 here. Leakage: no figure found; an opening of 0.1 m at the dam's foot per channel cell is assumed.
+# Dams are modelled as leaky weirs (weirs with an opening through them), as Jackson, Puttock et al. (EGU 2024) did
+# in HEC-RAS, and placed where dam-building is likelier: gentle and narrow reaches (two of the factors of the Beaver
+# Dam Capacity model), at random with a seed so a layout can be repeated or varied.
+BEAVER_DENSITY, BEAVER_HEIGHT, BEAVER_LEAK = 1.0, 0.6, 0.1
+
+
+def beaver_dams(A, m):
+    """Dam lines for beavers on the stretch drawn: as many as the density gives (at least one), across the channel
+    at points chosen at random, weighted towards gentle, narrow reaches, at least three cells apart."""
+    from shapely.geometry import LineString
+    import rasterio
+    H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    mesh = np.load(Path(A["dir"]) / "cache" / "mesh.npz"); ch = mesh["is_chan"] & mesh["keep"]
+    with rasterio.open(Path(A["dir"]) / "data" / "dtm.tif") as ds:
+        dtm = ds.read(1).astype(float); T = ds.transform
+    def bed(x, y):                                           # lowest ground within a cell of the point
+        r, c = rasterio.transform.rowcol(T, x, y); r0, c0 = max(r - int(H), 0), max(c - int(H), 0)
+        w = dtm[r0:r + int(H) + 1, c0:c + int(H) + 1]; w = w[np.isfinite(w)]
+        return float(w.min()) if w.size else np.nan
+    def chan(x, y):
+        j, i = int((Y1 - y) // H), int((x - X0) // H)
+        return 0 <= j < ch.shape[0] and 0 <= i < ch.shape[1] and bool(ch[j, i])
+    g = LineString(m["pts"]); L = g.length; cand = []
+    for s in np.arange(H, L - H + 1e-9, H):
+        p = g.interpolate(s); a = g.interpolate(min(s + H, L)); b = g.interpolate(max(s - H, 0))
+        tx, ty = a.x - b.x, a.y - b.y; nrm = np.hypot(tx, ty) or 1; nx, ny = -ty / nrm, tx / nrm
+        if not any(chan(p.x + nx * k * H, p.y + ny * k * H) for k in (-1, 0, 1)): continue
+        width = H * sum(chan(p.x + nx * k * H, p.y + ny * k * H) for k in range(-6, 7))
+        zb_, za_ = bed(b.x, b.y), bed(a.x, a.y)
+        grad = abs(za_ - zb_) / max(np.hypot(a.x - b.x, a.y - b.y), 1.0) if np.isfinite(za_ + zb_) else 0.05
+        cand.append((s, p.x, p.y, nx, ny, width, 1.0 / (1 + grad / 0.02) / (1 + width / 10.0)))
+    n = max(1, int(round(L / 1000.0 * m["density"])))
+    rng = np.random.default_rng(m["seed"]); out = []
+    while cand and len(out) < n:
+        w_ = np.array([c[-1] for c in cand]); k = rng.choice(len(cand), p=w_ / w_.sum())
+        s, x, y, nx, ny, width, _ = cand[k]
+        half = width / 2 + 2 * H                               # across the channel and onto both banks
+        out.append(dict(type="leaky", beaver=True, pts=[[x - nx * half, y - ny * half], [x + nx * half, y + ny * half]],
+                        height=m["height"], gap=m["leak"], above=0.0, at=round(float(s), 1)))
+        cand = [c for c in cand if abs(c[0] - s) >= 3 * H]
+    return sorted(out, key=lambda d: d["at"])
+
+
 def leaky_levels(m, xy, z):
     """Levels of a leaky barrier from the ground along its line: the lower of the two bank tops (the ground at the
     line's ends), the bed (lowest ground), the crest (bank top + above) and the gap under it (half the bank height
@@ -365,6 +417,9 @@ def leaky_levels(m, xy, z):
     a, b = np.asarray(m["pts"][0]), np.asarray(m["pts"][-1])
     za = z[np.argmin(((xy - a) ** 2).sum(1))]; zb = z[np.argmin(((xy - b) ** 2).sum(1))]
     bank, bed = float(min(za, zb)), float(z.min())
+    if m.get("beaver"):                                  # a beaver dam: built up from the bed, leaking at its foot
+        crest = bed + m["height"]
+        return dict(bank=round(crest, 3), bed=round(bed, 3), crest=round(crest, 3), gap_used=round(float(m.get("gap", 0.0)), 3))
     gap = m.get("gap") or max(0.1, (bank - bed) / 2)
     return dict(bank=round(bank, 3), bed=round(bed, 3), crest=round(bank + m.get("above", 0.3), 3),
                 gap_used=round(float(min(gap, max(bank - bed, 0.1))), 3))
@@ -916,7 +971,7 @@ def _structures(A, q, lines, cache):
     input-file lines and the triangle tags used for the links."""
     import shapely
     from shapely.geometry import LineString
-    ms = [m for m in (q.get("measures") or []) if m["type"] in ("tank", "pump", "gate", "leaky")]
+    ms = [m for m in (q.get("measures") or []) if m["type"] in ("tank", "pump", "gate", "leaky", "beaver")]
     out = dict(junctions=[], outfalls=[], storage=[], orifices=[], pumps=[], conduits=[], xsections=[], curves=[], controls=[],
                coords=[], nodemap=[], culverts=[])
     mf = cache / "mesh_meta.json"
@@ -1012,6 +1067,7 @@ def _structures(A, q, lines, cache):
         out["xsections"].append(f"CV{k} CIRCULAR {we:.3f} 0 0 0 1" if shp == "circular" else f"CV{k} RECT_CLOSED {he:.3f} {we:.3f} 0 0 1")
         out["culverts"].append(dict(id=c["id"], name=c["name"], shape=shp, width=w, height=h, source=src, modelled=True, link=f"CV{k}"))
     rules, n = [], 0
+    ms = [d for m in ms for d in (m.get("dams", []) if m["type"] == "beaver" else [m])]          # beavers: their dams
     for m in ms:
         n += 1
         if m["type"] == "tank":
@@ -1038,7 +1094,7 @@ def _structures(A, q, lines, cache):
                 out["outfalls"].append(f"{dis} {z - 3:.3f} FREE"); out["coords"].append(f"{dis} {X0 + (i + .5) * H + 3:.1f} {Y1 - (j + .5) * H:.1f}")
             out["curves"] += [f"PC{n} PUMP2 0.0 {m['rate']:.4f}", f"PC{n} 3.0 {m['rate']:.4f}"]
             out["pumps"].append(f"P{n} {well} {dis} PC{n} ON {m['start']:.2f} 0.05")
-        elif m["type"] == "leaky" and "bank" in m:
+        elif m["type"] == "leaky" and "bank" in m and m.get("gap_used", 0) > 0:      # (no opening: watertight)
             # Openings under the barrier wherever the ground either side is below the bank tops (the channel): a
             # chamber each side joined by an opening the height of the gap, laid out as for gates (always open).
             ln = LineString(m["pts"]); L = ln.length; k = 0
@@ -1051,7 +1107,8 @@ def _structures(A, q, lines, cache):
                 cb = free_cell(p.x - nx * H * 2.2, p.y - ny * H * 2.2, taken, lambda x, y: near_line(x, y) or side(x, y) >= 0)
                 if not ca or not cb or ca == cb: continue
                 za, zb = zcell(*ca), zcell(*cb)
-                if max(za, zb) > m["bank"] - 0.05: continue          # on the banks or floodplain: water goes over it
+                if max(za, zb) > m["bank"] - 0.05 and not m.get("beaver"): continue   # on the banks: water goes over it
+                if m.get("beaver") and min(za, zb) >= m["crest"]: continue   # a low beaver dam: wherever either side is below it
                 la, lb, lid = f"LA{n}_{k}", f"LB{n}_{k}", f"LO{n}_{k}"
                 # One opening per channel cell, no larger than a gate's (LEAKY_OPEN_H x LEAKY_OPEN_W): larger or
                 # side-by-side openings made the coupling oscillate (tested), so a wide or tall gap passes less here
