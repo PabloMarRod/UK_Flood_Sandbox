@@ -377,6 +377,8 @@ def nearest_culvert(A, pt, cl=None):
 
 
 CHANNEL_LINK_MAX = 1.0   # m2, largest exchange opening at each end of a new river course
+BANK_WEIR_CD, BANK_LINK, BANK_WEIR_LEN = 1.6, 0.5, 5.0   # lateral weirs along an opened or new stream: coefficient (as the building
+                                     # doors' weirs), and the exchange opening of the node above each (m2)
 DAYLIGHT_N = 0.035   # Manning n of the opened stream: between Chow's clean straight (0.030) and clean winding (0.040)
 
 
@@ -879,7 +881,7 @@ def write_inp(A, q, path, h5name, est=None):
     bl = ifcbuilding.model_lines(A, q, lines, cache, Path(path).with_name("ifc_nodes.json"), sewer=sw)   # water inside IFC buildings
     for k_ in ("junctions", "storage", "orifices", "xsections", "coords", "nodemap", "controls", "pumps", "curves"):
         st1d[k_] += bl[k_]
-    weirs_all = (sw["weirs"] if sw else []) + bl["weirs"]
+    weirs_all = (sw["weirs"] if sw else []) + bl["weirs"] + st1d.get("weirs", [])
     outlets_all = (sw["outlets"] if sw else []) + bl["outlets"]
     nodemap = ["[2D_TRIANGLE_NODE_MAP]"] + (["inflow OIN 0.65 4.0"] if F.get("river_inflow") and "inflow" not in captured else [])
     nodes, coords, inflows, ts = [], [], [], []
@@ -1103,7 +1105,7 @@ def _structures(A, q, lines, cache):
     import shapely
     from shapely.geometry import LineString
     ms = [m for m in (q.get("measures") or []) if m["type"] in ("tank", "pump", "gate", "leaky") + DAM_TYPES]
-    out = dict(junctions=[], outfalls=[], storage=[], orifices=[], pumps=[], conduits=[], xsections=[], curves=[], controls=[],
+    out = dict(junctions=[], outfalls=[], storage=[], orifices=[], pumps=[], conduits=[], xsections=[], curves=[], controls=[], weirs=[],
                coords=[], nodemap=[], culverts=[])
     mf = cache / "mesh_meta.json"
     cl = json.loads(mf.read_text()).get("culvert_list", []) if mf.exists() else []
@@ -1164,7 +1166,19 @@ def _structures(A, q, lines, cache):
             # (a new course caps it at CHANNEL_LINK_MAX: with its full section the 1D-2D exchange pushed peak flows
             # along a test course to over four times the river's; 1 m2 halved that. De-culverting was tested uncapped)
             if q_ in (0, len(nodes) - 1): link(f"dl{tag}_{q_}", *cc, nm, min(width * depth, link_max or 1e9))
-            else: taken.add(cc); out["coords"].append(f"{nm} {X0 + (cc[1] + .5) * H:.1f} {Y1 - (cc[0] + .5) * H:.1f}")
+            else:
+                # along the way: a lateral weir at bank-top level from the channel to a small node coupled to the cell
+                # above it, so the stream spills onto its floodplain along its length once it overtops its banks, as
+                # 1D-2D models couple a channel to its floodplain (HEC-RAS lateral structures). One way only (a flap):
+                # two-way weirs oscillated where the banks were drowned in testing (balance errors 1.5-6.8%); water on
+                # the floodplain returns along the surface to the stream's ends
+                out["coords"].append(f"{nm} {X0 + (cc[1] + .5) * H:.1f} {Y1 - (cc[0] + .5) * H:.1f}")
+                bn, top = f"DB{tag}_{q_}", inv + depth
+                out["storage"].append(f"{bn} {zt - 0.3:.3f} 0.3 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0")   # damped, as the chambers
+                link(f"db{tag}_{q_}", *cc, bn, BANK_LINK)
+                wl = f"DW{tag}_{q_}"; seg_len = BANK_WEIR_LEN
+                out["weirs"].append(f"{wl} {nm} {bn} TRANSVERSE {top:.3f} {BANK_WEIR_CD} YES 0 0")
+                out["xsections"].append(f"{wl} RECT_OPEN 2.0 {seg_len:.1f} 0 0")
         for q_ in range(len(nodes) - 1):
             (a_, ca), (b_, cb) = nodes[q_], nodes[q_ + 1]
             seg = max(H, ((ca[0] - cb[0]) ** 2 + (ca[1] - cb[1]) ** 2) ** 0.5 * H)

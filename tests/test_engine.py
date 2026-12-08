@@ -396,5 +396,5 @@ def test_river_restoration_takes_the_river_along_a_new_course(tmp_path, monkeypa
     rpt = (tmp_path / "m.rpt").read_text()
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
     flows = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+DCR0_\d+\s+CONDUIT\s+[\d.]", l)]
-    print("NEWCOURSE", [round(x, 2) for x in flows])
+    assert "DWR0_1 " in text and " YES 0 0" in text                         # one-way bank weirs along the way
     assert flows and min(flows) > 0.5                                       # the river flows along the new course
