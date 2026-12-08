@@ -228,6 +228,25 @@ def _survey_runs(A2, bid, tmp_path, monkeypatch, cases):
         rpt = (run / "model.rpt").read_text()
         assert max(abs(float(l.split()[-1])) for l in rpt.split("\n") if "Continuity Error (%)" in l) < 0.5
         core.postprocess(A2, str(run / "model.h5"), q, forcing, 1.0)
-        depth[case] = max(s["max_depth"] for s in ib.report(A2, run, bid)["spaces"])
+        rep = ib.report(A2, run, bid)
+        depth[case] = max(s["max_depth"] for s in rep["spaces"])
+        assert rep["strategy"]["kind"] in ("none", "keep_out", "let_in") and isinstance(rep["rooms"], list)
+        if depth[case] > 0.02:                                             # wet rooms get advice and a time to act
+            assert rep["rooms"] and rep["rooms"][0]["advice"] and rep["water_arrives_min"] is not None
+        print("REPORT", case, rep["strategy"], [(r_["name"], r_["band"], r_["after_arrival_min"]) for r_ in rep["rooms"]])
     print("DEPTHS", depth)
     return depth, inp
+
+
+def test_resilience_advice_for_one_building():
+    """Keep water out up to 0.6 m above the floor (and below Kelman's wall onset), otherwise let it in; rooms get
+    advice by depth band and the time after water reaches the building."""
+    s = ib._strategy(peak=10.4, ffl=10.0, walls=dict(max_diff=0.4), minutes_over=90)
+    assert s["kind"] == "keep_out" and s["above_floor"] == 0.4
+    assert ib._strategy(10.8, 10.0, None, 90)["kind"] == "let_in"                   # over 0.6 m above the floor
+    assert ib._strategy(10.5, 10.0, dict(max_diff=0.9), 90)["kind"] == "let_in"     # wall pressure past the onset
+    assert ib._strategy(9.9, 10.0, None, 0)["kind"] == "none"
+    assert ib._strategy(10.3, 10.0, None, 25 * 60)["long"]
+    r = ib._room_advice(dict(name="Kitchen", use="kitchen", max_depth=0.25, first_wet_min=95, minutes_wet=40), arrive=60)
+    assert r["band"] == "medium" and r["after_arrival_min"] == 35 and any("kitchen units" in a for a in r["advice"])
+    assert ib._room_advice(dict(name="Hall", max_depth=0.05), arrive=None)["band"] == "low"

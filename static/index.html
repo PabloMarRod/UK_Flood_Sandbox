@@ -2386,7 +2386,28 @@ function bldHtml(r){
     <tr><td>Above the floor level for</td><td>${r.ffl_exceeded ? min(r.ffl_minutes) : '–'}</td></tr>
     ${r.walls ? `<tr><td>Most water outside above water inside</td><td style="color:${r.walls.max_diff > r.walls.onset ? '#b3261e' : 'inherit'}">${fmtM(r.walls.max_diff)}</td></tr>` : ''}</table>
     ${r.walls && r.walls.max_diff > r.walls.onset ? `<div class="msg ${r.walls.max_diff > r.walls.most ? 'err' : 'warn'}" style="margin-top:6px">The water outside rose ${fmtM(r.walls.max_diff)} above the water inside${r.walls.first_onset_min != null ? ` (beyond ${r.walls.onset} m from ${min(r.walls.first_onset_min)})` : ''}. Kelman (2002) found cavity walls of modern English homes start to fail at about ${r.walls.onset} m in still water and most have failed by ${r.walls.most} m. Wall failure isn't modelled; letting water in (no barriers) reduces the difference.</div>` : ''}${chart}${doors}${spaces}
+    ${resilienceHtml(r)}
     <div style="font-size:12px;color:var(--muted);margin-top:8px">${esc(r.note)}</div>`;
+}
+/* resilience advice for one building: keep water out or let it in, what suits each wet room, and the time to act */
+const fmtDur = m => m == null ? '–' : (m >= 60 ? `${Math.floor(m/60)} h ${String(Math.round(m%60)).padStart(2,'0')} min` : `${Math.round(m)} min`);
+function resilienceHtml(r){
+  if(!r.strategy) return '';
+  const st = r.strategy, rooms = r.rooms || [];
+  const band = {low: 'up to 10 cm', medium: '10 to 30 cm', high: '30 to 90 cm', deep: 'over 90 cm'};
+  return `<div class="swh">Property resilience</div>
+    <div class="msg ${st.kind === 'let_in' ? 'warn' : ''}" style="margin-top:4px">${esc(st.reason)}</div>` +
+    (rooms.length ? `<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin:8px 0 4px">Warning lead time (min)
+       <input class="num" type="number" min="0" max="1440" step="15" value="60" style="width:80px" oninput="leadTime(this)"></label>
+     <table class="rtable"><tr><td><b>Room</b></td><td>Water</td><td>Wet for</td><td>Time to act</td></tr>` +
+     rooms.map(m => `<tr><td>${esc(m.name)} ${esc(m.use || '')}</td><td>${Math.round(m.depth * 100)} cm (${band[m.band]})</td><td>${fmtDur(m.minutes_wet)}</td>
+       <td data-after="${m.after_arrival_min ?? ''}">${m.after_arrival_min == null ? '–' : fmtDur(60 + m.after_arrival_min)}</td></tr>
+       <tr><td colspan="4" style="font-size:12px;color:var(--muted);padding-top:0">Suits: ${m.advice.map(esc).join('; ')}</td></tr>`).join('') +
+     `</table><div style="font-size:12px;color:var(--muted)">Time to act: the warning lead time plus the time from water reaching the building to water in the room, to move belongings and fit what isn't permanent.</div>` : '');
+}
+function leadTime(inp){
+  const lead = Math.max(0, +inp.value || 0);
+  inp.closest('label').nextElementSibling.querySelectorAll('[data-after]').forEach(c => { if(c.dataset.after !== '') c.textContent = fmtDur(lead + (+c.dataset.after)); });
 }
 let REPS_SEEN = []; function reps_index(r){ const i = IFCB.findIndex(b => b.id === r.id); return i < 0 ? 0 : i; }
 const fmtEur = v => v == null ? '–' : '€' + Math.round(v).toLocaleString();

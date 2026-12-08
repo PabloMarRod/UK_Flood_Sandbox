@@ -527,14 +527,58 @@ def report(A, run_dir, bid):
         walls = dict(max_diff=round(max(md, 0.0), 3), onset=WALL_ONSET, most=WALL_MOST,
                      first_onset_min=first(diff > WALL_ONSET), first_most_min=first(diff > WALL_MOST))
     c = fp.centroid
+    arrive = min([d_["first_over_min"] for d_ in doors if d_["first_over_min"] is not None] +
+                 ([first(over_ffl)] if over_ffl.any() else []), default=None)
     return dict(id=bid, name=b.get("name"), ffl=ffl, ground_min=b.get("ground_min"), times_min=[round(float(v)) for v in t],
-                walls=walls,
+                walls=walls, strategy=_strategy(peak, ffl, walls, float(over_ffl.sum() * dt)),
+                rooms=[_room_advice(s_, arrive) for s_ in spaces if (s_.get("max_depth") or s_.get("depth_if_entered") or 0) > 0.02],
+                water_arrives_min=arrive,
                 inside=dict(mode=inside["mode"], times_min=inside["times_min"], skipped=inside["skipped"]) if inside else None,
                 centre=[round(c.x, 2), round(c.y, 2)], local=[round(c.x - A["X0"], 1), round(A["Y1"] - c.y, 1)],
                 around=dict(peak_level=round(peak, 3) if peak is not None else None, peak_depth=round(float(np.max(dep)), 3),
                             first_wet_min=first(dep > 0.05), level=[None if not np.isfinite(v) else round(float(v), 3) for v in lv]),
                 ffl_exceeded=bool(over_ffl.any()), ffl_first_min=first(over_ffl), ffl_minutes=round(float(over_ffl.sum() * dt)),
                 doors=doors, spaces=spaces, damage_eur=sum(s_["damage_eur"] for s_ in spaces), note=note)
+
+
+# ---- resilience advice for one building from its modelled flood (a starting point for a property survey)
+PFR_KEEP_OUT_MAX = 0.6     # m above the floor: BSI (BS 851188-1) notes residential buildings are typically not
+                           # structurally capable of excluding flood water deeper than 600 mm (see BS 85500)
+LONG_FLOOD_MIN = 24 * 60   # Flood Re (2020): floods lasting over 24 hours cost on average 2.5 times more to repair
+
+
+def _strategy(peak, ffl, walls, minutes_over):
+    """Keep water out (resistance) or let it in (recoverability), from the water against the walls above the floor
+    and the difference across them (Kelman's onset for cavity walls)."""
+    if peak is None or ffl is None or peak <= ffl:
+        return dict(kind="none", above_floor=0.0, reason="The water outside stays below the floor in this storm.")
+    above = round(peak - ffl, 3); diff = walls["max_diff"] if walls else None
+    long_ = minutes_over > LONG_FLOOD_MIN
+    if above > PFR_KEEP_OUT_MAX or (diff is not None and diff >= WALL_ONSET):
+        reason = (f"The water outside rises {above:.2f} m above the floor" + (f" and {diff:.2f} m above the water inside" if diff else "") +
+                  ": holding it out risks the walls. Let water in under control and make the ground floor recoverable.")
+        kind = "let_in"
+    else:
+        reason = f"The water outside rises {above:.2f} m above the floor, within what flood doors, guards and seals are designed for: keep it out."
+        kind = "keep_out"
+    if long_: reason += " The flood lasts over a day, which raises repair costs (Flood Re)."
+    return dict(kind=kind, above_floor=above, long=long_, reason=reason)
+
+
+def _room_advice(s, arrive):
+    """For one ground-floor room: its depth band (Defra's low-cost repairable handbook: low to 0.1 m, medium to 0.3 m,
+    high to 0.9 m), how long it is wet, what suits it, and how long after water reaches the building it gets wet."""
+    d = float(s.get("max_depth") or s.get("depth_if_entered") or 0.0)
+    band = "low" if d <= 0.1 else "medium" if d <= 0.3 else "high" if d <= 0.9 else "deep"
+    adv = ["a water-resistant floor (for example tiles on concrete)"]
+    if d > 0.1: adv.append(f"water-resistant wall finishes (for example lime plaster) to at least {round(d + 0.1, 1):.1f} m")
+    adv.append(f"sockets and services above {round(d, 2):.2f} m")
+    if "kitchen" in (s.get("use") or "").lower() or "kitchen" in (s.get("name") or "").lower():
+        adv.append("water-resistant kitchen units")
+    fw = s.get("first_wet_min")
+    return dict(name=s["name"], use=s.get("use"), depth=round(d, 3), band=band, minutes_wet=s.get("minutes_wet"),
+                first_wet_min=fw, after_arrival_min=(round(fw - arrive) if fw is not None and arrive is not None else None),
+                advice=adv)
 
 
 def _inside(run_dir, bid):
