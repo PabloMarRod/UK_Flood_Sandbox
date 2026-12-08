@@ -319,12 +319,8 @@ window.V3 = (() => {
   }
 
   // user-placed defences (local coordinates), plus the one being drawn
-  const MCOL = {wall: 0xc8742a, barrier: 0xe0b040, embankment: 0x8a7a4a, basin: 0x41606e, kerb: 0x8d8d8d, deepen: 0x2f6f9a,
-                permeable: 0xd4a83a, raingarden: 0x3f9a4a, swale: 0x2f9f9a, trees: 0x2f6f2f, greenroof: 0x7fc04a,
-                tank: 0x34495e, pump: 0x7d3c98, gate: 0xb0413e, leaky: 0x7a5230, debris: 0x5e4426, reconnect: 0xc99a4b, hedge: 0x3f6b2a, buffer: 0x9cc56a, soil: 0x8a6a3a,
-                blueroof: 0x4a7fc0, butts: 0x5a6f8a, pond: 0x2c7fa8, trench: 0x8c8c6a, resist: 0x6c4a7e, recover: 0x9a7ab0, pfrbld: 0x6c4a7e, culvup: 0x3d5a80, daylight: 0x2f9fb0, beaver: 0x8a5a2b,
-                wcross: 0x2f6f2f, wflood: 0x1f5a3a, wripar: 0x3f7f3a, offline: 0x41606e, raf: 0x7a6a3a, gully: 0x6b4f2a, remeander: 0x3f8fc0, saltmarsh: 0x7d9a4a, seagrass: 0x2f7a6a, realign: 0xa07a3a, nourish: 0xd9c27a};
-  const AREAS = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond', 'resist', 'recover', 'pfrbld', 'wflood', 'offline', 'saltmarsh', 'seagrass', 'nourish']);
+  // colours and which measures are areas come from the page (setMeasureStyle), so each measure is listed once
+  let MCOL = {}, AREAS = new Set();
   function drawMeasures(list, draft) {
     if (!root) return;
     if (mGroup) root.remove(mGroup);
@@ -546,6 +542,9 @@ window.V3 = (() => {
     },
     setExaggeration(v) { ex = v; if (root) { root.scale.y = v; buildBuildings(); buildIfc(); buildTrees(); } },
     setTrees(on) { showTrees = on; buildTrees(); },
+    setMeasureStyle(colours, areas) {                                   // '#rrggbb' -> 0xrrggbb
+      MCOL = Object.fromEntries(Object.entries(colours).map(([k, v]) => [k, parseInt(v.slice(1), 16)])); AREAS = new Set(areas);
+    },
     setEA(b64) { eaCells = b64 ? dec(b64, Uint8Array) : null; if (layer === 'ea') redraw(); },
     setPicker(fn) { picker = fn; if (renderer) renderer.domElement.style.cursor = fn ? 'crosshair' : 'grab'; },
     drawMeasures, groundAt,

@@ -1536,8 +1536,9 @@ const MNAMES = {wall:'Flood wall', embankment:'Embankment', barrier:'Demountable
   saltmarsh:'Saltmarsh and mudflats', seagrass:'Submerged vegetation', realign:'Managed realignment', nourish:'Beach nourishment or dunes'};
 const MSW = {wall:'#c8742a', barrier:'#e0b040', embankment:'#8a7a4a', basin:'#41606e', kerb:'#8d8d8d', deepen:'#2f6f9a',
   permeable:'#d4a83a', raingarden:'#3f9a4a', swale:'#2f9f9a', trees:'#2f6f2f', greenroof:'#7fc04a',
-  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426', reconnect:'#c99a4b', hedge:'#3f6b2a', soil:'#8a6a3a', blueroof:'#4a7fc0', butts:'#5a6f8a', pond:'#2c7fa8', trench:'#8c8c6a', resist:'#6c4a7e', recover:'#9a7ab0', pfrbld:'#6c4a7e', culvup:'#3d5a80', daylight:'#2f9fb0', beaver:'#8a5a2b', wcross:'#2f6f2f', wflood:'#1f5a3a', wripar:'#3f7f3a', offline:'#41606e', raf:'#7a6a3a', gully:'#6b4f2a', remeander:'#3f8fc0', saltmarsh:'#7d9a4a', seagrass:'#2f7a6a', realign:'#a07a3a', nourish:'#d9c27a'};
+  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426', reconnect:'#c99a4b', hedge:'#3f6b2a', soil:'#8a6a3a', blueroof:'#4a7fc0', butts:'#5a6f8a', pond:'#2c7fa8', trench:'#8c8c6a', resist:'#6c4a7e', recover:'#9a7ab0', pfrbld:'#6c4a7e', buffer:'#9cc56a', culvup:'#3d5a80', daylight:'#2f9fb0', beaver:'#8a5a2b', wcross:'#2f6f2f', wflood:'#1f5a3a', wripar:'#3f7f3a', offline:'#41606e', raf:'#7a6a3a', gully:'#6b4f2a', remeander:'#3f8fc0', saltmarsh:'#7d9a4a', seagrass:'#2f7a6a', realign:'#a07a3a', nourish:'#d9c27a'};
 const AREAT = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond', 'resist', 'recover', 'pfrbld', 'wflood', 'offline', 'saltmarsh', 'seagrass', 'nourish']);
+V3.setMeasureStyle(MSW, AREAT);                 // the 3D view draws measures with these colours and kinds
 const toBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, z]) => [g.X0 + x, g.Y1 - z])}; };
 const fromBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, y]) => [x - g.X0, g.Y1 - y])}; };
 const lenOf = pts => pts.slice(1).reduce((a, p, k) => a + Math.hypot(p[0] - pts[k][0], p[1] - pts[k][1]), 0);
