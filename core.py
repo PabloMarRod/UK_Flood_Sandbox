@@ -115,12 +115,16 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "permeable": "Permeable surface", "raingarden": "Rain garden", "swale": "Swale", "trees": "Tree planting",
                  "kerb": "Raised kerb", "deepen": "Channel deepening", "greenroof": "Green roofs",
                  "tank": "Storage tank", "pump": "Pump", "gate": "Flood gate", "leaky": "Leaky barrier",
-                 "debris": "Woody debris dam", "reconnect": "Floodplain reconnection"}
+                 "debris": "Woody debris dam", "reconnect": "Floodplain reconnection", "hedge": "Hedge or buffer strip"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof"}
 POINT_TYPES = {"tank", "pump"}                # a pump has two points: intake, then discharge (or one: out of the area)
 # land-cover tags given to cells covered by surface measures: Horton (max, min mm/h, decay 1/h) at "normal"
 # ground, Manning n. Indicative values for well-maintained features, scaled with the ground condition.
-SUDS = {"perm": ((150, 40, 3), 0.015), "raing": ((200, 50, 3), 0.10), "swale": ((100, 20, 3), 0.06), "wood": ((120, 25, 3), 0.12)}
+SUDS = {"perm": ((150, 40, 3), 0.015), "raing": ((200, 50, 3), 0.10), "swale": ((100, 20, 3), 0.06), "wood": ((120, 25, 3), 0.12),
+        # hedges: Chow (1959) medium to dense brush in summer, normal n 0.10; grass buffer strips: high grass, upper
+        # n 0.05. Infiltration assumed, as for the other measures: hedges as woodland, buffer strips between that
+        # and ordinary grass
+        "hedge": ((120, 25, 3), 0.10), "buffer": ((60, 10, 3), 0.05)}
 SOIL_SCALE = {"dry": 1.3, "normal": 1.0, "wet": 0.5}
 # Woody debris dams: wood packed into the channel down to the bed, modelled as a band of rough ground across the
 # channel and floodplain. Manning n by density, chosen within the 0.086-1.426 range calibrated for channel-spanning
@@ -167,6 +171,9 @@ def check_measures(A, ms):
             # bank top. above: top above the lower bank (m); gap: opening under it (m), 0 = half the bank height
             c["above"] = lim("above", 0.3, 0.0, 1.0)
             c["gap"] = lim("gap", 0.0, 0.0, 1.5) if m.get("gap") not in (None, "") else 0.0
+        elif t == "hedge":
+            c["kind"] = m.get("kind") if m.get("kind") in ("hedge", "buffer") else "hedge"
+            c["width"] = lim("width", 3.0 if c["kind"] == "hedge" else 10.0, 1.0, 30.0)
         elif t == "reconnect":
             c["depth"] = lim("depth", 0.5, 0.1, 3.0); c["width"] = lim("width", 8.0, 4.0, 30.0)
         elif t == "debris":
@@ -195,7 +202,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
     for m in measures:
-        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris"):
+        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -829,7 +836,7 @@ def _structures(A, q, lines, cache):
                     k = first.get((j, i))
                     if k is None or (j, i) in avoid: continue
                     if keep_clear is not None and keep_clear(X0 + (i + .5) * H, Y1 - (j + .5) * H): continue
-                    if tri[k][5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood"):
+                    if tri[k][5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer"):
                         d = (j - j0) ** 2 + (i - i0) ** 2
                         if best is None or d < best[0]: best = (d, j, i)
             if best: return best[1], best[2]
@@ -982,10 +989,10 @@ def _measure_cells(A, m, shape):
 
 
 def _apply_surface_measures(A, q, lines, cache):
-    """Permeable surfaces, rain gardens, swales and tree planting: retag the cells they cover (infiltration and
+    """Permeable surfaces, rain gardens, swales, tree planting, hedges and buffer strips: retag the cells they cover (infiltration and
     roughness). Only ordinary ground is changed (not rivers, roof drains, inflows or the burst). Woody debris dams
     only raise the roughness, of river cells too."""
-    tagfor = {"permeable": "perm", "raingarden": "raing", "swale": "swale", "trees": "wood"}
+    tagfor = {"permeable": "perm", "raingarden": "raing", "swale": "swale", "trees": "wood", "hedge": None}
     ms = [m for m in (q.get("measures") or []) if m["type"] in tagfor]
     dams = [m for m in (q.get("measures") or []) if m["type"] == "debris"]
     if not ms and not dams:
@@ -998,10 +1005,10 @@ def _apply_surface_measures(A, q, lines, cache):
         n_ = DEBRIS_N[m["density"]]; cells = _measure_cells(A, m, (A["NY"], A["NX"]))
         for k in np.nonzero(cells[tsq[:, 0], tsq[:, 1]])[0]:
             parts = lines[t0 + k].split()
-            if len(parts) >= 6 and parts[5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood"):
+            if len(parts) >= 6 and parts[5] in ("mixed", "green", "paved", "chan", "perm", "raing", "swale", "wood", "hedge", "buffer"):
                 parts[3] = f"{max(float(parts[3]), n_):.3f}"; lines[t0 + k] = " ".join(parts)
     for m in ms:
-        tag = tagfor[m["type"]]; cells = _measure_cells(A, m, (A["NY"], A["NX"]))
+        tag = tagfor[m["type"]] or m["kind"]; cells = _measure_cells(A, m, (A["NY"], A["NX"]))
         for k in np.nonzero(cells[tsq[:, 0], tsq[:, 1]])[0]:
             parts = lines[t0 + k].split()
             if len(parts) >= 6 and parts[5] in ("mixed", "green", "paved"):

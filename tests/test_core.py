@@ -202,3 +202,16 @@ def test_floodplain_reconnection_lowers_the_bank_not_the_river():
     vz = core.apply_measures(dict(H=5.0), xy, z.copy(), [m], chan_vertex=chan)
     assert vz[0] == 10.0 and vz[5] == 15.0                               # river and far ground unchanged
     assert np.allclose(vz[1:5], [11.0, 11.4, 11.2, 11.0])                 # bank down 1 m, not below 11.0
+
+
+def test_hedge_or_buffer_strip():
+    """Hedges and grass buffer strips: kind and width checked, ground left as it is, and each gets its own
+    roughness and infiltration (hedges rougher, as dense brush)."""
+    import numpy as np, core
+    A = dict(H=5.0, poly_bng=[[-50, -50], [60, -50], [60, 50], [-50, 50]])
+    h, b = core.check_measures(A, [dict(type="hedge", pts=[[0, 0], [10, 0]], kind="hedge"),
+                                   dict(type="hedge", pts=[[0, 5], [10, 5]], kind="buffer", width=50)])
+    assert (h["kind"], h["width"]) == ("hedge", 3.0) and (b["kind"], b["width"]) == ("buffer", 30.0)
+    xy = np.array([[0, 0], [5, 0]], float); z = np.array([10.0, 11.0])
+    assert np.allclose(core.apply_measures(dict(H=5.0), xy, z.copy(), [h, b]), z)
+    assert core.SUDS["hedge"][1] > core.SUDS["buffer"][1] > 0.035     # rougher than ordinary grass (0.035)

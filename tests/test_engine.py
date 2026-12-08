@@ -178,3 +178,29 @@ def test_floodplain_reconnection_lowers_the_bank_and_runs(tmp_path, monkeypatch)
     monkeypatch.chdir(tmp_path); eng.run_with_callback(str(tmp_path / "m.inp"), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
     rpt = (tmp_path / "m.rpt").read_text()
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+
+
+@pytest.mark.engine
+def test_hedges_and_buffer_strips_change_the_ground_cover_and_run(tmp_path, monkeypatch):
+    """A hedge and a buffer strip across open ground: their cells get their own infiltration group and roughness,
+    and a rain run's water balance closes."""
+    import numpy as np, core, areas
+    from pathlib import Path
+    A = areas.load("jesmond-vale")
+    q, _ = core.validate(A, dict(depth=0, duration=30, profile="centre", sim=1.0, inflow="base", base_q=1))
+    core.write_inp(A, q, tmp_path / "b.inp", "b.h5")
+    rows = [l.split() for l in (tmp_path / "b.inp").read_text().split("[2D_TRIANGLES]")[1].split("[")[0].split("\n") if len(l.split()) >= 6]
+    vx = [(float(l.split()[0]), float(l.split()[1])) for l in (tmp_path / "b.inp").read_text().split("[2D_VERTICES]")[1].split("[")[0].split("\n") if len(l.split()) >= 3]
+    green = [r for r in rows if r[5] == "green"]
+    x, y = vx[int(green[len(green) // 2][0])]                              # a vertex of a grass cell (0-based)
+    ms = [dict(type="hedge", kind="hedge", pts=[[x - 30, y], [x + 30, y]]),
+          dict(type="hedge", kind="buffer", pts=[[x - 30, y - 25], [x + 30, y - 25]])]
+    q, _ = core.validate(A, dict(depth=20, duration=30, profile="centre", sim=1.0, inflow="base", base_q=1, measures=ms, use_measures=True))
+    inp = tmp_path / "m.inp"; core.write_inp(A, q, inp, "m.h5"); text = inp.read_text()
+    tags = [l.split() for l in text.split("[2D_TRIANGLES]")[1].split("[")[0].split("\n") if len(l.split()) >= 6]
+    assert any(t[5] == "hedge" and float(t[3]) == 0.1 for t in tags) and any(t[5] == "buffer" and float(t[3]) == 0.05 for t in tags)
+    assert "hedge HORTON" in text and "buffer HORTON" in text
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
