@@ -188,3 +188,17 @@ def test_debris_dam_density_and_length():
     [m] = core.check_measures(A, [dict(type="debris", pts=[[0, 0], [10, 0]], density="thick", width=50)])
     assert m["density"] == "medium" and m["width"] == 20.0               # unknown density -> medium; length capped
     assert 0.086 <= min(core.DEBRIS_N.values()) and max(core.DEBRIS_N.values()) <= 1.426
+
+
+def test_floodplain_reconnection_lowers_the_bank_not_the_river():
+    """The bank along the line comes down by up to `depth`, never below the lowest ground beside it in the band,
+    and river vertices are left alone."""
+    import numpy as np, core
+    xy = np.array([[0, -4], [0, -2], [0, 0], [0, 2], [0, 4], [0, 30]], float)
+    z = np.array([10.0, 12.0, 12.4, 12.2, 11.0, 15.0])                    # river edge, bank, floodplain; far point
+    chan = np.array([True, False, False, False, False, False])
+    A = dict(H=5.0, poly_bng=[[-50, -50], [60, -50], [60, 50], [-50, 50]])
+    [m] = core.check_measures(A, [dict(type="reconnect", pts=[[-20, 0], [20, 0]], depth=1.0, width=10)])
+    vz = core.apply_measures(dict(H=5.0), xy, z.copy(), [m], chan_vertex=chan)
+    assert vz[0] == 10.0 and vz[5] == 15.0                               # river and far ground unchanged
+    assert np.allclose(vz[1:5], [11.0, 11.4, 11.2, 11.0])                 # bank down 1 m, not below 11.0

@@ -153,3 +153,28 @@ def test_debris_dam_roughens_the_channel_and_runs(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
     rpt = (tmp_path / "m.rpt").read_text()
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+
+
+@pytest.mark.engine
+def test_floodplain_reconnection_lowers_the_bank_and_runs(tmp_path, monkeypatch):
+    """A stretch of bank along the river is lowered in the model's ground, and the run's water balance closes."""
+    import numpy as np, core, areas
+    from pathlib import Path
+    A = areas.load("jesmond-vale"); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    sys.path.insert(0, str(Path(__file__).parent)); from _river import reach
+    j, i, (dj, di), (pj, pi), wet = reach(A, np.load(Path(A["dir"]) / "cache" / "mesh.npz"))
+    off = max(wet) + 1.5                                                   # the bank beside the channel
+    at = lambda t: [X0 + (i + pi * off + di * t + .5) * H, Y1 - (j + pj * off + dj * t + .5) * H]
+    ms = [dict(type="reconnect", pts=[at(-6), at(6)], depth=1.0, width=8)]
+    def inp_for(measures):
+        q, _ = core.validate(A, dict(depth=0, duration=60, profile="centre", sim=1.0, inflow="base", base_q=8,
+                                     measures=measures, use_measures=bool(measures)))
+        f = tmp_path / ("m.inp" if measures else "b.inp"); core.write_inp(A, q, f, "m.h5"); return f
+    vz = lambda f: np.array([float(l.split()[2]) for l in f.read_text().split("[2D_VERTICES]")[1].split("[")[0].split("\n")
+                             if len(l.split()) >= 3])
+    base, lowered = vz(inp_for([])), vz(inp_for(ms))
+    assert (lowered < base - 0.05).sum() >= 4 and (lowered > base + 1e-6).sum() == 0
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(tmp_path / "m.inp"), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0

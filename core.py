@@ -115,7 +115,7 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "permeable": "Permeable surface", "raingarden": "Rain garden", "swale": "Swale", "trees": "Tree planting",
                  "kerb": "Raised kerb", "deepen": "Channel deepening", "greenroof": "Green roofs",
                  "tank": "Storage tank", "pump": "Pump", "gate": "Flood gate", "leaky": "Leaky barrier",
-                 "debris": "Woody debris dam"}
+                 "debris": "Woody debris dam", "reconnect": "Floodplain reconnection"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof"}
 POINT_TYPES = {"tank", "pump"}                # a pump has two points: intake, then discharge (or one: out of the area)
 # land-cover tags given to cells covered by surface measures: Horton (max, min mm/h, decay 1/h) at "normal"
@@ -167,6 +167,8 @@ def check_measures(A, ms):
             # bank top. above: top above the lower bank (m); gap: opening under it (m), 0 = half the bank height
             c["above"] = lim("above", 0.3, 0.0, 1.0)
             c["gap"] = lim("gap", 0.0, 0.0, 1.5) if m.get("gap") not in (None, "") else 0.0
+        elif t == "reconnect":
+            c["depth"] = lim("depth", 0.5, 0.1, 3.0); c["width"] = lim("width", 8.0, 4.0, 30.0)
         elif t == "debris":
             c["density"] = m.get("density") if m.get("density") in DEBRIS_N else "medium"
             c["width"] = lim("width", 5.0, 2.0, 20.0)                      # length along the stream (m)
@@ -200,6 +202,16 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
             if m["type"] == "deepen" and chan_vertex is not None:
                 inside &= chan_vertex                  # only the river channel itself is deepened
             vz[inside] = np.minimum(vz[inside], ground[inside] - m["depth"])
+            continue
+        if m["type"] == "reconnect":
+            # floodplain reconnection: the bank along the line lowered by up to `depth` across `width`, never below
+            # the lowest ground beside it in that band (no ditch), and never the river channel itself
+            g = LineString(m["pts"]); d = shapely.distance(g, pts)
+            near = d <= max(m["width"] / 2, H * 0.75)
+            land = near & ~chan_vertex if chan_vertex is not None else near
+            if land.any():
+                floor = ground[land].min()
+                vz[land] = np.minimum(vz[land], np.maximum(ground[land] - m["depth"], floor))
             continue
         if m["type"] == "swale":
             g = LineString(m["pts"]); d = shapely.distance(g, pts)
