@@ -332,3 +332,10 @@ def test_offline_storage_bund_with_a_lower_inlet_towards_the_river():
     assert vz[0] == pytest.approx(10.4) and all(v == pytest.approx(11.5) for v in vz[1:4]) and vz[4] == 10.0
     [g] = core.check_measures(A, [dict(type="gully", pts=[[0, 0], [100, 0]], spacing=25)])
     assert [d["at"] for d in g["dams"]] == [12.5, 37.5, 62.5, 87.5]
+
+
+def test_river_restoration_settings():
+    import core
+    A = dict(H=5.0, poly_bng=[[-100, -100], [300, -100], [300, 100], [-100, 100]])
+    [m] = core.check_measures(A, [dict(type="remeander", pts=[[0, 0], [100, 50], [200, 0]], block_old="")])
+    assert (m["width"], m["depth"], m["block_old"], m["dams"]) == (3.0, 1.0, False, [])

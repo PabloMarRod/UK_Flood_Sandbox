@@ -121,7 +121,8 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "resist": "Flood doors and guards", "recover": "Resilient repairs", "pfrbld": "Property resilience for one building",
                  "culvup": "Culvert upsizing", "daylight": "De-culverting", "beaver": "Beavers",
                  "wcross": "Cross-slope woodland", "wflood": "Floodplain woodland", "wripar": "Riparian woodland",
-                 "offline": "Offline storage area", "raf": "Run-off attenuation feature", "gully": "Gully blocking"}
+                 "offline": "Offline storage area", "raf": "Run-off attenuation feature", "gully": "Gully blocking",
+                 "remeander": "River restoration"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond",
               "resist", "recover", "pfrbld", "wflood", "offline"}
 # Property flood resilience (CIRIA C790): resistance keeps water out up to a height (the Environment Agency says PFR
@@ -219,6 +220,10 @@ def check_measures(A, ms):
         elif t == "gully":          # small dams along a gully or ditch
             c["spacing"] = lim("spacing", 20.0, 5.0, 200.0); c["height"] = lim("height", 0.3, 0.1, 1.5)
             c["leak"] = lim("leak", 0.05, 0.0, LEAKY_OPEN_H); c["dams"] = gully_dams(A, c)
+        elif t == "remeander":      # a new, winding course for the river between two points on it
+            c["width"] = lim("width", 3.0, 0.5, 30.0); c["depth"] = lim("depth", 1.0, 0.3, 5.0)
+            c["block_old"] = bool(m.get("block_old", True))
+            c["dams"] = remeander_plug(A, c) if (c["block_old"] and A.get("dir")) else []
         elif t == "daylight":       # the open stream's real width and bank height above its bed
             c["width"] = lim("width", 2.0, 0.5, 20.0); c["depth"] = lim("depth", 1.0, 0.3, 5.0)
         elif t == "recover": c["reduction"] = lim("reduction", 30.0, 0.0, 80.0)          # % less damage once water is in
@@ -264,10 +269,11 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     H = A["H"]
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
-    measures = [d for m in measures for d in (m.get("dams", []) if m["type"] in DAM_TYPES else [m])]   # their dams
+    measures = [d for m in measures for d in ((m.get("dams", []) + ([m] if m["type"] == "remeander" else []))
+                                              if m["type"] in DAM_TYPES else [m])]                     # their dams
     for m in measures:
         if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover", "pfrbld", "culvup", "daylight",
-                         "wcross", "wripar", "wflood"):
+                         "wcross", "wripar", "wflood", "remeander"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -341,6 +347,8 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
         else:                                          # wall, barrier, raised kerb, gate (its openings are 1D links)
             near = d <= H * 0.75
             vz[near] = np.maximum(vz[near], ground[near] + m["height"])
+    for m in measures:                                       # river restoration: the new course, cut last as well
+        if m["type"] == "remeander": vz = daylight(vxy, vz, ground, dict(pts=m["pts"]), m, H, A["X0"], A["Y1"])
     dls = [m for m in measures if m["type"] == "daylight"]
     if dls and A.get("dir"):                                 # de-culverting last: it cuts through what is built over
         cl = culvert_list(A)
@@ -368,6 +376,7 @@ def nearest_culvert(A, pt, cl=None):
     return best[1] if best and best[0] <= CULVERT_REACH else None
 
 
+CHANNEL_LINK_MAX = 1.0   # m2, largest exchange opening at each end of a new river course
 DAYLIGHT_N = 0.035   # Manning n of the opened stream: between Chow's clean straight (0.030) and clean winding (0.040)
 
 
@@ -409,7 +418,26 @@ def daylight(vxy, vz, ground, c, m, H, X0, Y1):
 # in HEC-RAS, and placed where dam-building is likelier: gentle and narrow reaches (two of the factors of the Beaver
 # Dam Capacity model), at random with a seed so a layout can be repeated or varied.
 BEAVER_DENSITY, BEAVER_HEIGHT, BEAVER_LEAK = 1.0, 0.6, 0.1
-DAM_TYPES = ("beaver", "raf", "gully")    # measures made of dams (leaky weirs built up from the ground)
+DAM_TYPES = ("beaver", "raf", "gully", "remeander")   # measures made of (or including) dams built up from the ground
+
+
+def remeander_plug(A, m):
+    """River restoration: a plug across the old channel a little way downstream of where the new course leaves it
+    (towards where it rejoins), as high as the new course's banks and watertight, so the river takes the new course
+    and the old one is left as a backwater."""
+    H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    mesh = np.load(Path(A["dir"]) / "cache" / "mesh.npz"); cj = np.argwhere(mesh["is_chan"] & mesh["keep"])
+    if not len(cj): return []
+    a, e = np.asarray(m["pts"][0], float), np.asarray(m["pts"][-1], float)
+    ja, ia = (Y1 - a[1]) / H - .5, (a[0] - X0) / H - .5
+    near = cj[((cj - [ja, ia]) ** 2).sum(1) < 36]                   # old channel cells within 6 cells of the start
+    if len(near) < 3: return []
+    d = np.linalg.eigh(np.cov((near - near.mean(0)).T))[1][:, -1]    # its direction, in (row, col)
+    t = np.array([d[1], -d[0]])                                      # as (east, north)
+    if np.dot(t, e - a) < 0: t = -t                                  # pointing towards where the new course rejoins
+    c_ = a + t * 2 * H; nx, ny = -t[1], t[0]; half = 3 * H
+    return [dict(type="leaky", beaver=True, pts=[[c_[0] - nx * half, c_[1] - ny * half], [c_[0] + nx * half, c_[1] + ny * half]],
+                 height=m["depth"], gap=0.0, above=0.0, at=0.0)]
 
 
 def gully_dams(A, m):
@@ -1079,7 +1107,7 @@ def _structures(A, q, lines, cache):
                coords=[], nodemap=[], culverts=[])
     mf = cache / "mesh_meta.json"
     cl = json.loads(mf.read_text()).get("culvert_list", []) if mf.exists() else []
-    if not ms and not cl:
+    if not ms and not cl and not any(m["type"] == "remeander" for m in (q.get("measures") or [])):
         return out
     H, X0, Y1, NX, NY = A["H"], A["X0"], A["Y1"], A["NX"], A["NY"]
     t0 = lines.index("[2D_TRIANGLES]") + 1; v0 = lines.index("[2D_VERTICES]") + 1
@@ -1115,6 +1143,36 @@ def _structures(A, q, lines, cache):
         k = first[(j, i)]; return float(np.mean([vz[int(v)] for v in tri[k][:3]]))
     # Culverts: a pipe between a chamber at each end, each chamber topped at its cell's ground and deep enough for the
     # pipe to fit beneath, with the cell-chamber exchange area matched to the pipe's opening (as for gates).
+    def open_channel(tag, route, width, depth, link_max=None):
+        """A stream of its real width as a 1D open channel along `route`, from bed to bank top, between storage nodes
+        about every two cells, coupled to the surface at its ends with the exchange matched to its section (coupling
+        along the way too oscillated in testing). The surface along the route sits at the bank tops (daylight()).
+        Used for de-culverting and for river restoration (a new, meandering course). Returns its nodes."""
+        ln = LineString(route); L = ln.length
+        nn = max(2, int(L / (2 * H)) + 1); nodes = []
+        for kk_ in range(nn):
+            p = ln.interpolate(kk_ / (nn - 1), normalized=True)
+            cc = free_cell(p.x, p.y, taken)
+            if cc is None or (nodes and cc == nodes[-1][1]): continue
+            nodes.append((f"DL{tag}_{len(nodes)}", cc))
+        if len(nodes) < 2: return nodes
+        zb = [zcell(*nodes[0][1]) - depth, zcell(*nodes[-1][1]) - depth]          # cells sit at bank level
+        invs = []
+        for q_, (nm, cc) in enumerate(nodes):
+            inv = zb[0] + (zb[1] - zb[0]) * q_ / (len(nodes) - 1); zt = zcell(*cc); invs.append(inv)
+            out["storage"].append(f"{nm} {inv:.3f} {max(0.3, zt - inv):.3f} 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0")
+            # (a new course caps it at CHANNEL_LINK_MAX: with its full section the 1D-2D exchange pushed peak flows
+            # along a test course to over four times the river's; 1 m2 halved that. De-culverting was tested uncapped)
+            if q_ in (0, len(nodes) - 1): link(f"dl{tag}_{q_}", *cc, nm, min(width * depth, link_max or 1e9))
+            else: taken.add(cc); out["coords"].append(f"{nm} {X0 + (cc[1] + .5) * H:.1f} {Y1 - (cc[0] + .5) * H:.1f}")
+        for q_ in range(len(nodes) - 1):
+            (a_, ca), (b_, cb) = nodes[q_], nodes[q_ + 1]
+            seg = max(H, ((ca[0] - cb[0]) ** 2 + (ca[1] - cb[1]) ** 2) ** 0.5 * H)
+            out["conduits"].append(f"DC{tag}_{q_} {a_} {b_} {seg:.1f} {DAYLIGHT_N} {invs[q_]:.3f} {invs[q_ + 1]:.3f} 0 0")   # elevations
+            out["xsections"].append(f"DC{tag}_{q_} RECT_OPEN {depth:.3f} {width:.3f} 0 0 1")
+        return nodes
+    for r_, m in enumerate(mm for mm in (q.get("measures") or []) if mm["type"] == "remeander"):   # river restoration
+        m["nodes"] = len(open_channel(f"R{r_}", m["pts"], m["width"], m["depth"], CHANNEL_LINK_MAX))
     b = min(max(q.get("blockage", 0), 0), 95) / 100
     resize, opened = {}, {}                                 # culvert upsizing and de-culverting in this scenario
     for m in (q.get("measures") or []):
@@ -1125,32 +1183,7 @@ def _structures(A, q, lines, cache):
     for k, c in enumerate(cl):
         shp, w, h, src = culvert_size(c, A.get("culverts_user"))
         if c["id"] in opened:
-            # de-culverted: an open channel of the stream's real width (narrower than a cell, so 1D), from bed to
-            # bank top, with a node every two cells along the route coupled to its cell; water over the banks
-            # spreads on the surface, which daylight() brought down to the bank tops
-            dm = opened[c["id"]]; ln = LineString(c["pts"]); L = ln.length
-            nn = max(2, int(L / (2 * H)) + 1); nodes = []
-            for kk_ in range(nn):
-                p = ln.interpolate(kk_ / (nn - 1), normalized=True)
-                cc = free_cell(p.x, p.y, taken)
-                if cc is None or (nodes and cc == nodes[-1][1]): continue
-                nodes.append((f"DL{k}_{len(nodes)}", cc))
-            if len(nodes) >= 2:
-                zb = [zcell(*nodes[0][1]) - dm["depth"], zcell(*nodes[-1][1]) - dm["depth"]]     # cells sit at bank level
-                invs = []
-                for q_, (nm, cc) in enumerate(nodes):
-                    inv = zb[0] + (zb[1] - zb[0]) * q_ / (len(nodes) - 1); zt = zcell(*cc); invs.append(inv)
-                    # storage nodes the size of a cell (as the culvert chambers) damp the exchange with the surface
-                    out["storage"].append(f"{nm} {inv:.3f} {max(0.3, zt - inv):.3f} 0 FUNCTIONAL 0 0 {H * H:.1f} 0 0")
-                    # coupled to the surface at its ends, with the exchange matched to the channel's section (as the
-                    # culvert chambers); coupling along the way too made the 1D-2D exchange oscillate (tested)
-                    if q_ in (0, len(nodes) - 1): link(f"dl{k}_{q_}", *cc, nm, dm["width"] * dm["depth"])
-                    else: taken.add(cc); out["coords"].append(f"{nm} {X0 + (cc[1] + .5) * H:.1f} {Y1 - (cc[0] + .5) * H:.1f}")
-                for q_ in range(len(nodes) - 1):
-                    (a_, ca), (b_, cb) = nodes[q_], nodes[q_ + 1]
-                    seg = max(H, ((ca[0] - cb[0]) ** 2 + (ca[1] - cb[1]) ** 2) ** 0.5 * H)
-                    out["conduits"].append(f"DC{k}_{q_} {a_} {b_} {seg:.1f} {DAYLIGHT_N} {invs[q_]:.3f} {invs[q_ + 1]:.3f} 0 0")   # elevations
-                    out["xsections"].append(f"DC{k}_{q_} RECT_OPEN {dm['depth']:.3f} {dm['width']:.3f} 0 0 1")
+            dm = opened[c["id"]]; nodes = open_channel(f"{k}", c["pts"], dm["width"], dm["depth"])
             out["culverts"].append(dict(id=c["id"], name=c["name"], shape=shp, width=w, height=h, source="opened up in this scenario",
                                         modelled=False, opened=True, channel=dict(width=dm["width"], depth=dm["depth"], nodes=len(nodes))))
             continue

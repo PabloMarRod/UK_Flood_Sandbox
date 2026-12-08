@@ -372,3 +372,29 @@ def test_woodland_offline_storage_runoff_features_and_gully_blocks(tmp_path, mon
     monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
     rpt = (tmp_path / "m.rpt").read_text()
     assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+
+
+@pytest.mark.engine
+def test_river_restoration_takes_the_river_along_a_new_course(tmp_path, monkeypatch):
+    """A new winding course drawn off the river and back: a 1D open channel of its own width under a one-cell cut,
+    and a watertight plug in the old channel just downstream of where the new one leaves; the river goes round."""
+    import re, sys, numpy as np, core, areas
+    from pathlib import Path
+    A = areas.load("jesmond-vale"); H, X0, Y1 = A["H"], A["X0"], A["Y1"]
+    sys.path.insert(0, str(Path(__file__).parent)); from _river import reach
+    j, i, (dj, di), (pj, pi), wet = reach(A, np.load(Path(A["dir"]) / "cache" / "mesh.npz"))
+    mid = (min(wet) + max(wet)) / 2; out_ = max(wet) + 6
+    at = lambda t, o=mid: [X0 + (i + pi * o + di * t + .5) * H, Y1 - (j + pj * o + dj * t + .5) * H]
+    rm = dict(type="remeander", pts=[at(-15), at(-8, out_), at(0, out_ + 3), at(8, out_), at(15)], width=3, depth=1.0)
+    q, _ = core.validate(A, dict(depth=0, duration=60, profile="centre", sim=1.0, inflow="base", base_q=4, measures=[rm], use_measures=True))
+    m = q["measures"][0]; assert len(m["dams"]) == 1
+    inp = tmp_path / "m.inp"; core.write_inp(A, q, inp, "m.h5"); text = inp.read_text()
+    assert "RECT_OPEN 1.000 3.000" in text and m["nodes"] >= 2
+    plug = q["measures"][0]["dams"][0]; assert plug["crest"] == pytest.approx(plug["bed"] + 1.0, abs=1e-3)
+    import openswmm.engine as eng
+    monkeypatch.chdir(tmp_path); eng.run_with_callback(str(inp), str(tmp_path / "m.rpt"), str(tmp_path / "m.out"), lambda f: None)
+    rpt = (tmp_path / "m.rpt").read_text()
+    assert max(abs(float(l.split()[-1])) for l in rpt.splitlines() if "Continuity Error (%)" in l) < 1.0
+    flows = [float(l.split()[2]) for l in rpt.splitlines() if re.match(r"\s+DCR0_\d+\s+CONDUIT\s+[\d.]", l)]
+    print("NEWCOURSE", [round(x, 2) for x in flows])
+    assert flows and min(flows) > 0.5                                       # the river flows along the new course

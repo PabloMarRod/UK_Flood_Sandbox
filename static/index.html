@@ -1532,10 +1532,10 @@ const MNAMES = {wall:'Flood wall', embankment:'Embankment', barrier:'Demountable
   blueroof:'Blue roofs', butts:'Water butts', pond:'Retention pond or wetland', trench:'Infiltration trench',
   resist:'Flood doors and guards', recover:'Resilient repairs', pfrbld:'Property resilience for one building',
   culvup:'Culvert upsizing', daylight:'De-culverting', beaver:'Beavers', wcross:'Cross-slope woodland', wflood:'Floodplain woodland',
-  wripar:'Riparian woodland', offline:'Offline storage area', raf:'Run-off attenuation feature', gully:'Gully blocking'};
+  wripar:'Riparian woodland', offline:'Offline storage area', raf:'Run-off attenuation feature', gully:'Gully blocking', remeander:'River restoration'};
 const MSW = {wall:'#c8742a', barrier:'#e0b040', embankment:'#8a7a4a', basin:'#41606e', kerb:'#8d8d8d', deepen:'#2f6f9a',
   permeable:'#d4a83a', raingarden:'#3f9a4a', swale:'#2f9f9a', trees:'#2f6f2f', greenroof:'#7fc04a',
-  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426', reconnect:'#c99a4b', hedge:'#3f6b2a', soil:'#8a6a3a', blueroof:'#4a7fc0', butts:'#5a6f8a', pond:'#2c7fa8', trench:'#8c8c6a', resist:'#6c4a7e', recover:'#9a7ab0', pfrbld:'#6c4a7e', culvup:'#3d5a80', daylight:'#2f9fb0', beaver:'#8a5a2b', wcross:'#2f6f2f', wflood:'#1f5a3a', wripar:'#3f7f3a', offline:'#41606e', raf:'#7a6a3a', gully:'#6b4f2a'};
+  tank:'#34495e', pump:'#7d3c98', gate:'#b0413e', leaky:'#7a5230', debris:'#5e4426', reconnect:'#c99a4b', hedge:'#3f6b2a', soil:'#8a6a3a', blueroof:'#4a7fc0', butts:'#5a6f8a', pond:'#2c7fa8', trench:'#8c8c6a', resist:'#6c4a7e', recover:'#9a7ab0', pfrbld:'#6c4a7e', culvup:'#3d5a80', daylight:'#2f9fb0', beaver:'#8a5a2b', wcross:'#2f6f2f', wflood:'#1f5a3a', wripar:'#3f7f3a', offline:'#41606e', raf:'#7a6a3a', gully:'#6b4f2a', remeander:'#3f8fc0'};
 const AREAT = new Set(['basin', 'permeable', 'raingarden', 'trees', 'deepen', 'greenroof', 'soil', 'blueroof', 'butts', 'pond', 'resist', 'recover', 'pfrbld', 'wflood', 'offline']);
 const toBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, z]) => [g.X0 + x, g.Y1 - z])}; };
 const fromBNG = m => { const g = V3.grid; return {...m, pts: m.pts.map(([x, y]) => [x - g.X0, g.Y1 - y])}; };
@@ -1553,6 +1553,7 @@ function sizeText(m){
     wcross: () => `${l()} across the slope, ${m.width} m wide`, wripar: () => `${l()} along the banks, ${m.width} m wide`, wflood: a,
     offline: () => `${a()}, bund ${m.bund} m, inlet ${m.inlet} m above the ground`, raf: () => `${l()}, ${m.height} m high, ${Math.round(m.pipe * 1000)} mm pipe`,
     gully: () => `${l()}, a block every ${m.spacing} m, ${m.height} m high`,
+    remeander: () => `new course ${l()}, ${m.width} m wide, banks ${m.depth} m${m.block_old ? ', old channel plugged' : ''}`,
     beaver: () => `${l()} of river, ${m.density} dams per km, ${m.height} m high, layout ${m.seed}`,
     culvup: () => `nearest culvert made ${m.shape} ${m.width}${m.shape === 'box' ? ` × ${m.height}` : ''} m`, daylight: () => `nearest culvert opened: a stream ${m.width} m wide, banks ${m.depth} m high`,
     resist: () => `buildings in ${a()}, keep water out to ${m.height} m`, recover: () => `buildings in ${a()}, ${m.reduction}% less damage once water is in`,
@@ -1613,6 +1614,7 @@ const ICON = {
   grp_river: '<path d="M2 8c3 0 3 2 6 2s3-2 6-2 3 2 6 2"/><path d="M2 14c3 0 3 2 6 2s3-2 6-2 3 2 6 2"/><path d="M2 20h20"/>',
   grp_wood: '<path d="M12 21v-5"/><path d="M12 3c-3.3 2.6-5.5 5.4-5.5 8.2a5.5 5.5 0 0 0 11 0C17.5 8.4 15.3 5.6 12 3z"/><path d="M4 21h16"/>',
   grp_runoff: '<path d="M3 6l18 12"/><path d="M6 12l2 1.5M11 15l2 1.5M16 18l2 1.5"/><path d="M5 4c1-.6 1.7-.6 2.6 0"/>',
+  remeander: '<path d="M3 20c0-6 6-6 6-10S5 4 9 4s4 6 8 6 4-4 4-6"/><path d="M3 20l3-1M3 20l1-3" opacity=".7"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   placed: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>'
 };
@@ -1621,7 +1623,7 @@ const CATS = [
    src: 'Environment Agency flood defence asset types, plus other engineered works'},
   {id: 'nfm', name: 'Natural flood management', short: 'Natural', cc: 'var(--c-nfm)', items: ['trees', 'wcross', 'wripar', 'wflood', 'hedge', 'soil', 'raf', 'gully', 'leaky', 'debris', 'beaver', 'reconnect', 'offline'],
    groups: [   // the directory's own categories (EA Working with Natural Processes, 2024)
-     {id: 'river', name: 'River and floodplain management', short: 'River and floodplain', items: ['leaky', 'debris', 'beaver', 'reconnect', 'offline']},
+     {id: 'river', name: 'River and floodplain management', short: 'River and floodplain', items: ['leaky', 'debris', 'beaver', 'reconnect', 'offline', 'remeander']},
      {id: 'wood', name: 'Woodland management', short: 'Woodland', items: ['trees', 'wcross', 'wripar', 'wflood']},
      {id: 'runoff', name: 'Run-off management', short: 'Run-off', items: ['hedge', 'soil', 'raf', 'gully']}],
    src: 'Environment Agency Working with Natural Processes evidence directory'},
@@ -1634,7 +1636,7 @@ const ILABEL = {wall: 'Wall', embankment: 'Embankment', barrier: 'Barrier', gate
   deepen: 'Deepen channel', pump: 'Pump', trees: 'Trees', permeable: 'Permeable', raingarden: 'Rain garden', swale: 'Swale',
   greenroof: 'Green roofs', basin: 'Basin', tank: 'Tank', leaky: 'Leaky barrier', debris: 'Debris dam', reconnect: 'Reconnect floodplain', hedge: 'Hedge or strip', soil: 'Soil care',
   blueroof: 'Blue roofs', butts: 'Water butts', pond: 'Pond or wetland', trench: 'Trench', resist: 'Doors and guards', recover: 'Resilient repairs', pfrbld: 'This building', culvup: 'Upsize culvert', daylight: 'De-culvert', beaver: 'Beavers',
-  wcross: 'Cross-slope woods', wripar: 'Riparian woods', wflood: 'Floodplain woods', offline: 'Offline storage', raf: 'Run-off feature', gully: 'Gully blocks'};
+  wcross: 'Cross-slope woods', wripar: 'Riparian woods', wflood: 'Floodplain woods', offline: 'Offline storage', raf: 'Run-off feature', gully: 'Gully blocks', remeander: 'Re-meander'};
 const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with sloping sides.', barrier: 'Demountable boards put up before a flood.',
   gate: 'A wall with gates in it: open until it closes at a set time, or when the water beside it reaches a set depth.',
   kerb: 'A low raised kerb or road hump that steers shallow water.', deepen: 'Deepens the river channel inside the outline (not tidal rivers).',
@@ -1648,6 +1650,7 @@ const MHELP = {wall: 'A permanent flood wall.', embankment: 'An earth bank with 
   wflood: 'Woodland on the floodplain: as rough as dense willows (Chow), slowing water spilling out of the river.',
   offline: 'A bunded area beside the river that fills only when the river rises over a lower inlet on its river side, and drains back over it as the river falls.',
   raf: 'A run-off attenuation feature: a bund across a run-off path with a pipe through its foot at the lowest point, holding back water and letting it out slowly.',
+  remeander: 'River restoration: a new, winding course for the river, drawn from a point on it to a point further down. The new stream is modelled at its own width and bank height; the old channel can be plugged just below where the new course leaves it, leaving it as a backwater.',
   gully: 'Small dams across a gully or ditch at the spacing you set, built up from its bed and leaking at their foot.',
   beaver: 'Beavers living on the stretch of river you draw build dams across it: as many as the density gives, placed at random (the layout number repeats or changes it) where the river is gentler and narrower and has more trees and scrub within 10 m and 40 m of its banks (from the LiDAR trees in the 3D view and OpenStreetMap woods; the woodland weight sets how much that counts, 1 meaning no dams without any). Each dam is a weir built up from the bed that leaks at its foot. Defaults: 1 dam per km (British catchments average 0.4 to 1.6), 0.6 m high (Scottish dams 0.55 to 0.97 m); the leak is assumed.',
   culvup: 'Replaces the culvert nearest where you click with a bigger one, of the shape and size you set.',
@@ -1763,7 +1766,7 @@ function startDef(type){
   const defaults = {wall:{height:1.0}, barrier:{height:0.8}, embankment:{height:1.5, width:10}, basin:{depth:1.5, bund:0},
     kerb:{height:0.2}, deepen:{depth:0.5}, permeable:{}, raingarden:{depth:0.2}, swale:{width:4, depth:0.3}, trees:{}, greenroof:{retention:15},
     tank:{volume:500, inflow:0.2, depth:3}, pump:{rate:0.2, start:0.3}, gate:{height:1.2, mode:'time', close_min:30, close_level:0.3}, leaky:{above:0.3, gap:0}, debris:{density:'medium', width:5}, reconnect:{depth:0.5, width:8}, hedge:{kind:'hedge', width:3}, blueroof:{storage:50, release:5}, butts:{litres:200}, pond:{kind:'pond', depth:1}, trench:{depth:1, width:1}, resist:{height:0.6}, recover:{reduction:30}, culvup:{shape:'box', width:2, height:1.5}, daylight:{width:2, depth:1}, beaver:{density:1, height:0.6, leak:0.1, seed:1, wood_weight:0.75},
-    wcross:{width:20}, wripar:{width:10}, wflood:{}, offline:{bund:1.5, inlet:0.5, inlet_width:10}, raf:{height:1, pipe:0.15}, gully:{spacing:20, height:0.3, leak:0.05}};
+    wcross:{width:20}, wripar:{width:10}, wflood:{}, offline:{bund:1.5, inlet:0.5, inlet_width:10}, raf:{height:1, pipe:0.15}, gully:{spacing:20, height:0.3, leak:0.05}, remeander:{width:3, depth:1, block_old:'1'}};
   draft = {type, name: MNAMES[type] + ' ' + (MEAS.filter(m => m.type === type).length + 1), pts: [], ...defaults[type]};
   renderStrip();
   const f = (k, lbl, mn, mx, st) => `<label>${lbl}<input class="num" type="number" data-p="${k}" value="${draft[k]}" min="${mn}" max="${mx}" step="${st}"></label>`;
@@ -1779,6 +1782,8 @@ function startDef(type){
             + f('width', 'Width or diameter (m)', 0.3, 10, 0.1) + f('height', 'Height (box, m)', 0.3, 6, 0.1),
     wcross: f('width', 'Width (m)', 3, 100, 1), wripar: f('width', 'Width (m)', 3, 100, 1), wflood: '',
     offline: f('bund', 'Bund height (m)', 0.3, 5, 0.1) + f('inlet', 'Inlet above ground (m)', 0, 4, 0.1) + f('inlet_width', 'Inlet width (m)', 2, 50, 1),
+    remeander: f('width', 'Stream width (m)', 0.5, 30, 0.5) + f('depth', 'Bank height (m)', 0.3, 5, 0.1)
+               + `<label>Old channel<select data-p="block_old"><option value="1">plugged</option><option value="">left open</option></select></label>`,
     raf: f('height', 'Bund height (m)', 0.2, 3, 0.1) + f('pipe', 'Pipe size (m)', 0.05, 0.5, 0.05),
     gully: f('spacing', 'Block every (m)', 5, 200, 5) + f('height', 'Block height (m)', 0.1, 1.5, 0.05) + f('leak', 'Leak opening (m)', 0, 0.5, 0.05),
     beaver: f('density', 'Dams per km', 0.1, 30, 0.1) + f('height', 'Dam height (m)', 0.1, 2, 0.05) + f('leak', 'Leak opening (m)', 0, 0.5, 0.05) + f('seed', 'Layout', 0, 999, 1)
@@ -1805,7 +1810,7 @@ function startDef(type){
     : ['greenroof', 'blueroof', 'butts', 'resist', 'recover'].includes(type) ? 'Click round the buildings.' : AREAT.has(type) ? 'Click the corners of the area.'
     : type === 'reconnect' ? 'Click along the stretch of bank to lower.' : type === 'beaver' ? 'Click along the stretch of river where the beavers live.'
     : type === 'wcross' ? 'Click along the strip, across the slope.' : type === 'wripar' ? 'Click along the bank.' : type === 'raf' ? 'Click along the bund, across the run-off path.'
-    : type === 'gully' ? 'Click along the gully.'
+    : type === 'gully' ? 'Click along the gully.' : type === 'remeander' ? 'Click the new course, starting and ending on the river.'
     : type === 'hedge' ? 'Click along it, across the slope where runoff flows.'
     : ['leaky', 'debris'].includes(type) ? 'Click across the stream, bank to bank and a few metres beyond.'
     : 'Click along the line' + (['wall', 'barrier', 'embankment', 'kerb', 'gate'].includes(type) ? ', ending on high ground or another defence.' : '.');
