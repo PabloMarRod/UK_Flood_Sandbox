@@ -218,6 +218,12 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
         else:
             body = json.loads(self.rfile.read(n) or b"{}")
+        if act == "survey":                       # a property survey: airbricks and walls
+            try:
+                b = ifcbuilding.set_survey(A, Path(str(body.get("id", ""))).name, body.get("airbricks"), body.get("walls"))
+            except Exception as e:
+                return self._send(400, {"error": f"Couldn't save the survey: {e}"})
+            return self._send(200, b)
         if act == "openings":
             try:
                 b = scanbuilding.set_openings(A, Path(str(body.get("id", ""))).name, body.get("openings") or [])
@@ -294,6 +300,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, [dict(id=b["id"], name=b.get("name"), ffl=b.get("ffl"), area=b.get("area"), source=b.get("source", "ifc"),
                                          doors=sum(1 for d in b.get("doors", []) if d.get("kind", "external") == "external"),
                                          spaces=len(b.get("spaces", [])), footprint=_ll(b["footprint"]),
+                                         footprint_bng=[[round(x, 2), round(y, 2)] for x, y in b["footprint"]], survey=b.get("survey") or {},
                                          openings=[dict(kind=k_, x=o["x"], y=o["y"], sill=o["sill"], width=o.get("width"),
                                                         height=(o.get("height") if k_ == "door" else (o.get("top", o["sill"] + 1.2) - o["sill"])))
                                                    for k_, L_ in (("door", b.get("doors", [])), ("window", b.get("windows", [])))

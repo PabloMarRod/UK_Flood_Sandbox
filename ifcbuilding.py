@@ -368,6 +368,16 @@ def save(A, src, result, name, placement=None, ffl_user=None):
     return bid
 
 
+def set_survey(A, bid, airbricks=0, walls="watertight"):
+    """What a property survey records for a building: how many airbricks it has and what its walls let through
+    (watertight as modelled before, or untreated brick)."""
+    import json
+    p = _dir(A) / bid / "building.json"
+    b = json.loads(p.read_text())
+    b["survey"] = dict(airbricks=int(min(max(int(airbricks or 0), 0), 60)), walls=walls if walls in ("watertight", "brick") else "watertight")
+    p.write_text(json.dumps(b)); return b
+
+
 def load_all(A):
     import json
     d = _dir(A)
@@ -566,6 +576,19 @@ WINDOW_LEAK_FACTOR = 0.1
 # 0.8 m above the ground floor (more than inside), and most have failed by 2.0 m.
 WALL_ONSET, WALL_MOST = 0.8, 2.0
 DOOR_HEIGHT = 2.1         # m, when the model has none
+# ---- property flood resilience for one building (its survey and the measures fitted to it)
+# Kitemarked flood products (PAS 1188-1, now BS 851188-1: flood doors, door and window guards, air-vent covers) may
+# leak no more than 0.5 L/h per metre of seal. Here as a rate per metre of opening width per metre of water above
+# the threshold, with the wetted seal taken as the width plus both sides up to 0.6 m, matched at 0.6 m.
+KITEMARK_LEAK = 0.5                                   # L/h per m of seal
+# Masonry walls (Beddoes & Booth 2015, Structural Survey 33(3), doi:10.1108/SS-01-2013-0003): a domestic brick wall
+# under a 600 mm head let in 235 L/h per m2, and 82 L/h per m2 once treated with a silane impregnation and mortar
+# admixture. Here per m2 of wall below the water, rising in proportion to the depth (assumed), matched at 0.6 m.
+WALL_SEEP = {"brick": 235.0, "sealed": 82.0}          # L/h per m2 at 0.6 m of water
+WALL_POINTS = 8                                       # wall seepage spread over this many points round the building
+# Airbricks: one standard 215 x 65 mm unit; its free open area and its height above the ground outside are assumed
+# (no measured figures found): water through it reaches the ground floor.
+AIRBRICK_AREA, AIRBRICK_HEIGHT = 0.005, 0.15          # m2, m
 
 
 def model_lines(A, q, lines, cache, sidecar=None):
@@ -577,7 +600,8 @@ def model_lines(A, q, lines, cache, sidecar=None):
     import json
     from shapely.geometry import Polygon, Point
     blds = [b for b in load_all(A) if b.get("interior")]
-    out = dict(junctions=[], storage=[], orifices=[], weirs=[], outlets=[], xsections=[], controls=[], coords=[], nodemap=[])
+    out = dict(junctions=[], storage=[], orifices=[], weirs=[], outlets=[], xsections=[], controls=[], coords=[], nodemap=[],
+               pumps=[], curves=[])
     if not blds:
         return out
     H, X0, Y1 = A["H"], A["X0"], A["Y1"]
@@ -617,6 +641,11 @@ def model_lines(A, q, lines, cache, sidecar=None):
         info = dict(mode=b["interior"]["mode"], spaces={}, openings=[], skipped=0)
         fpb = Polygon(b["footprint"])
         b_barrier = max([barrier] + [h for g_, h in pfr if g_.intersects(fpb)])
+        # measures fitted to this building ("This building"), and what its survey says
+        pb = next((m for m in (q.get("measures") or []) if m["type"] == "pfrbld" and m.get("bid") == b["id"]), None) or {}
+        sv = b.get("survey") or {}
+        door_fit = pb.get("doors", "asbuilt"); guard = float(pb.get("guard", 0) or 0) if door_fit == "guard" else 0.0
+        win_guard = float(pb.get("window_guard", 0) or 0)
         # interior volumes
         vol = {}
         if b["interior"]["mode"] == "spaces":
@@ -655,7 +684,7 @@ def model_lines(A, q, lines, cache, sidecar=None):
             z = float(np.mean([vz[int(v)] for v in tags(kk)[:3]]))
             on = f"IO{n}_{k}"; w = o.get("width") or (0.9 if o["is_door"] else 1.0)
             hgt = (o.get("height") or DOOR_HEIGHT) if o["is_door"] else max(0.3, (o.get("top") or o["sill"] + 1.2) - o["sill"])
-            crest = o["sill"] + (b_barrier if o["is_door"] else 0.0)
+            crest = o["sill"] + (max(b_barrier, guard) if o["is_door"] else win_guard)
             tg = f"bo{n}_{k}"
             for t in (kk, kk + 1):
                 if t < len(tsq) and tuple(tsq[t]) == (jj, ii): tags(t)[5] = tg
@@ -669,10 +698,15 @@ def model_lines(A, q, lines, cache, sidecar=None):
             c_full = 1.6 * w                                               # weir: Q = 1.6 * width * h^1.5
             # closed doors and windows leak in proportion to the water above the crest
             c_leak = rate * w / 3.6e6 * (1.0 if o["is_door"] else WINDOW_LEAK_FACTOR)   # m3/s per m above the crest
+            kite = KITEMARK_LEAK * (w + 1.2) / 0.6 / 3.6e6                    # m3/s per m: a Kitemarked seal
+            if o["is_door"] and door_fit == "flooddoor": c_leak = kite        # a flood door, closed in a flood
             lk, lr = f"IL{n}_{k}", f"IR{n}_{k}"
             out["outlets"].append(f"{lk} {on} {inside} {crest:.3f} FUNCTIONAL/HEAD {c_leak:.7f} 1.0 NO")
             out["outlets"].append(f"{lr} {inside} {on} {crest:.3f} FUNCTIONAL/HEAD {c_leak:.7f} 1.0 NO")
-            full = (o["is_door"] and (doors_mode == "open" or fail > 0)) or (not o["is_door"] and wmode == "break")
+            full = (o["is_door"] and door_fit != "flooddoor" and (doors_mode == "open" or fail > 0)) or (not o["is_door"] and wmode == "break")
+            if (o["is_door"] and guard > 0) or (not o["is_door"] and win_guard > 0):   # a guard's seal leaks below its top
+                gk = f"IG{n}_{k}"
+                out["outlets"].append(f"{gk} {on} {inside} {o['sill']:.3f} FUNCTIONAL/HEAD {kite:.9f} 1.0 NO")
             wl = None
             if full:
                 wl, wr = f"IW{n}_{k}", f"IV{n}_{k}"
@@ -685,6 +719,46 @@ def model_lines(A, q, lines, cache, sidecar=None):
                     rules.append(f"RULE IFC{nr}a\nIF NODE {on} HEAD < {lvl:.3f}\nAND NODE {inside} DEPTH < 0.01\nTHEN OUTLET {wl} SETTING = 0\nAND OUTLET {wr} SETTING = 0")
                     rules.append(f"RULE IFC{nr}b\nIF NODE {on} HEAD >= {lvl:.3f}\nTHEN OUTLET {wl} SETTING = 1\nAND OUTLET {wr} SETTING = 1")
             info["openings"].append(dict(name=o["name"], door=o["is_door"], outside=on, leak=lk, full=wl, crest=round(crest, 3)))
+        # airbricks, walls and a sump pump: each needs a node outside, on an open cell beside the building
+        def outside_node(name, x, y, top):
+            c = cell_near(x, y)
+            if c is None: return None
+            taken.add(c); jj, ii = c; kk = first[(jj, ii)]; tg = f"b{name.lower()}"
+            for t in (kk, kk + 1):
+                if t < len(tsq) and tuple(tsq[t]) == (jj, ii): tags(t)[5] = tg
+            z = float(np.mean([vz[int(v)] for v in tags(kk)[:3]])); tp = max(z, top) + 0.005
+            out["junctions"].append(f"{name} {tp - 0.3:.3f} 0.3 0 10.0 0")
+            out["nodemap"].append(f"{tg} {name} 0.65 0.3"); out["coords"].append(f"{name} {x:.2f} {y:.2f}")
+            return z
+        ground_node = min(vol.values(), key=lambda nd: next(v["floor"] for v in info["spaces"].values() if v["node"] == nd)) if vol else None
+        ffl0 = min(v["floor"] for v in info["spaces"].values()) if info["spaces"] else b["ffl"]
+        ring = fpb.exterior; per = ring.length
+        nab = int(sv.get("airbricks", 0) or 0)
+        if ground_node and nab and not pb.get("airbrick_covers"):
+            for a in range(nab):                                          # spread evenly round the walls
+                pt = ring.interpolate(per * (a + 0.5) / nab); nm = f"IA{n}_{a}"
+                z = outside_node(nm, pt.x, pt.y, 0.0)
+                if z is None: info["skipped"] += 1; continue
+                c_ab = 0.6 * AIRBRICK_AREA * (2 * 9.81) ** 0.5           # orifice: Q = 0.6 A sqrt(2 g h)
+                cr = z + AIRBRICK_HEIGHT
+                out["outlets"] += [f"IAL{n}_{a} {nm} {ground_node} {cr:.3f} FUNCTIONAL/HEAD {c_ab:.6f} 0.5 NO",
+                                   f"IAR{n}_{a} {ground_node} {nm} {cr:.3f} FUNCTIONAL/HEAD {c_ab:.6f} 0.5 NO"]
+        walls = "sealed" if (sv.get("walls") == "brick" and pb.get("wall_sealant")) else sv.get("walls")
+        if ground_node and walls in WALL_SEEP:
+            for a in range(WALL_POINTS):
+                pt = ring.interpolate(per * (a + 0.5) / WALL_POINTS); nm = f"IWS{n}_{a}"
+                if outside_node(nm, pt.x, pt.y, ffl0) is None: info["skipped"] += 1; continue
+                # Q = rate x (wall length x depth) x depth / 0.6, so Q = C h^2 with h above the floor
+                c_w = WALL_SEEP[walls] / 3.6e6 * (per / WALL_POINTS) / 0.6
+                out["outlets"] += [f"IWL{n}_{a} {nm} {ground_node} {ffl0:.3f} FUNCTIONAL/HEAD {c_w:.8f} 2.0 NO",
+                                   f"IWR{n}_{a} {ground_node} {nm} {ffl0:.3f} FUNCTIONAL/HEAD {c_w:.8f} 2.0 NO"]
+        lps = float(pb.get("pump_lps", 0) or 0)
+        if ground_node and lps > 0:                                       # sump pump: out over the defences to the wet side
+            pt = ring.interpolate(0.0); nm = f"IPO{n}"
+            if outside_node(nm, pt.x, pt.y, 0.0) is not None:
+                out["curves"] += [f"IPC{n} PUMP2 0.0 {lps / 1000:.4f}", f"IPC{n} 5.0 {lps / 1000:.4f}"]
+                out["pumps"].append(f"IP{n} {ground_node} {nm} IPC{n} ON 0.02 0.005")
+                info["pump"] = f"IP{n}"
         # internal doors (assumed open)
         if b["interior"]["mode"] == "spaces":
             for k, o in enumerate(d for d in b.get("doors", []) if d.get("kind") == "internal" and len(d.get("spaces", [])) == 2):

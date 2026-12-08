@@ -185,3 +185,49 @@ def test_model_in_latitude_longitude_is_blocked(A, G, tmp_path):
     f = make_house(tmp_path / "ll.ifc", **dict(SITE, E=-1.6, N=54.99), crs="EPSG:4326")
     r = ib.check(f, A, G)
     assert r["status"] == "blocked" and "E_CRS" in {i["code"] for i in r["issues"]}
+
+
+@pytest.mark.engine
+def test_property_survey_routes_and_measures(A, G, tmp_path, monkeypatch):
+    """A surveyed house (airbricks, untreated brick walls) takes water through them as well as its doors; flood doors
+    and airbrick covers cut what gets in."""
+    A2 = _area_copy(A, tmp_path)
+    f = make_house(tmp_path / "h.ifc", **SITE)
+    bid = ib.save(A2, f, ib.check(f, A2, G), "Test house"); areas.build_mesh(A2)
+    ib.set_survey(A2, bid, airbricks=4, walls="brick")
+    fp = next(b for b in ib.load_all(A2) if b["id"] == bid)["footprint"]
+    fit = dict(type="pfrbld", bid=bid, pts=fp, doors="flooddoor", airbrick_covers=True, wall_sealant=True)
+    depth, inp = _survey_runs(A2, bid, tmp_path, monkeypatch, (("as built", {}), ("fitted", dict(measures=[fit], use_measures=True))))
+    assert "IAL0_0" in inp["as built"] and "IWL0_0" in inp["as built"] and "IAL0_0" not in inp["fitted"]
+    assert depth["as built"] > 0.01 and depth["fitted"] < depth["as built"], depth
+
+
+@pytest.mark.engine
+def test_sump_pump_takes_water_back_out(A, G, tmp_path, monkeypatch):
+    """Water seeps in through the airbricks and round the closed doors; a sump pump fitted to the house pumps it back
+    out. (With doors left open a pump can't help: water comes straight back in.)"""
+    A2 = _area_copy(A, tmp_path)
+    f = make_house(tmp_path / "h.ifc", **SITE)
+    bid = ib.save(A2, f, ib.check(f, A2, G), "Test house"); areas.build_mesh(A2)
+    fp = next(b for b in ib.load_all(A2) if b["id"] == bid)["footprint"]
+    ib.set_survey(A2, bid, airbricks=4, walls="watertight")
+    pump = dict(type="pfrbld", bid=bid, pts=fp, pump_lps=10)
+    depth, inp = _survey_runs(A2, bid, tmp_path, monkeypatch, (("as built", {}), ("pump", dict(measures=[pump], use_measures=True))))
+    assert "IP0 " in inp["pump"]
+    assert depth["pump"] < depth["as built"], depth
+
+
+def _survey_runs(A2, bid, tmp_path, monkeypatch, cases):
+    import openswmm.engine as eng
+    depth, inp = {}, {}
+    for case, extra in cases:
+        q, _ = core.validate(A2, dict(depth=80, duration=60, profile="centre", soil="wet", sim=1.25, **extra))
+        run = tmp_path / case.replace(" ", "_").replace("+", "p"); run.mkdir(); monkeypatch.chdir(run)
+        forcing = core.write_inp(A2, q, run / "model.inp", "model.h5"); inp[case] = (run / "model.inp").read_text()
+        eng.run_with_callback(str(run / "model.inp"), str(run / "model.rpt"), str(run / "model.out"), lambda frac: None)
+        rpt = (run / "model.rpt").read_text()
+        assert max(abs(float(l.split()[-1])) for l in rpt.split("\n") if "Continuity Error (%)" in l) < 0.5
+        core.postprocess(A2, str(run / "model.h5"), q, forcing, 1.0)
+        depth[case] = max(s["max_depth"] for s in ib.report(A2, run, bid)["spaces"])
+    print("DEPTHS", depth)
+    return depth, inp

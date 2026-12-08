@@ -118,9 +118,9 @@ MEASURE_TYPES = {"wall": "Flood wall", "embankment": "Embankment", "barrier": "D
                  "debris": "Woody debris dam", "reconnect": "Floodplain reconnection", "hedge": "Hedge or buffer strip",
                  "soil": "Soil management", "blueroof": "Blue roofs", "butts": "Water butts",
                  "pond": "Retention pond or wetland", "trench": "Infiltration trench",
-                 "resist": "Flood doors and guards", "recover": "Resilient repairs"}
+                 "resist": "Flood doors and guards", "recover": "Resilient repairs", "pfrbld": "Property resilience for one building"}
 AREA_TYPES = {"basin", "permeable", "raingarden", "trees", "deepen", "greenroof", "soil", "blueroof", "butts", "pond",
-              "resist", "recover"}
+              "resist", "recover", "pfrbld"}
 # Property flood resilience (CIRIA C790): resistance keeps water out up to a height (the Environment Agency says PFR
 # is generally designed for no more than 600 mm, beyond which holding water back risks the structure); recoverability
 # limits the damage once water is in (the reduction is the user's estimate: no per-flood figure is established)
@@ -184,6 +184,13 @@ def check_measures(A, ms):
         elif t == "trench":         # a gravel-filled trench: its depth and width
             c["depth"] = lim("depth", 1.0, 0.3, 3.0); c["width"] = lim("width", 1.0, 0.5, 3.0)
         elif t == "resist": c["height"] = lim("height", PFR_MAX_HEIGHT, 0.1, PFR_MAX_HEIGHT)
+        elif t == "pfrbld":         # fitted to one added (IFC or scanned) building: its id and footprint
+            c["bid"] = str(m.get("bid", ""))[:80]
+            c["doors"] = m.get("doors") if m.get("doors") in ("asbuilt", "flooddoor", "guard") else "asbuilt"
+            c["guard"] = lim("guard", PFR_MAX_HEIGHT, 0.1, PFR_MAX_HEIGHT)
+            c["window_guard"] = lim("window_guard", 0.0, 0.0, PFR_MAX_HEIGHT)
+            c["airbrick_covers"] = bool(m.get("airbrick_covers")); c["wall_sealant"] = bool(m.get("wall_sealant"))
+            c["pump_lps"] = lim("pump_lps", 0.0, 0.0, 20.0)
         elif t == "recover": c["reduction"] = lim("reduction", 30.0, 0.0, 80.0)          # % less damage once water is in
         elif t == "butts": c["litres"] = lim("litres", 200.0, 50.0, 5000.0)    # per building, empty at the start
         elif t in ("permeable", "trees"): pass
@@ -228,7 +235,7 @@ def apply_measures(A, vxy, vz, measures, is_tidal_vertex=None, chan_vertex=None)
     pts = shapely.points(vxy[:, 0], vxy[:, 1])
     ground = vz.copy()
     for m in measures:
-        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover"):
+        if m["type"] in ("permeable", "trees", "greenroof", "tank", "pump", "debris", "hedge", "soil", "blueroof", "butts", "resist", "recover", "pfrbld"):
             continue                                   # surface, roof or 1D changes only, no change in ground level
         if m["type"] in ("raingarden", "deepen"):
             g = Polygon(m["pts"]); inside = shapely.contains(g, pts)
@@ -621,7 +628,7 @@ def write_inp(A, q, path, h5name, est=None):
         for k_ in ("junctions", "outfalls", "storage", "orifices", "pumps", "curves", "xsections", "coords", "nodemap"):
             st1d[k_] += sw[k_]
     bl = ifcbuilding.model_lines(A, q, lines, cache, Path(path).with_name("ifc_nodes.json"))   # water inside IFC buildings
-    for k_ in ("junctions", "storage", "orifices", "xsections", "coords", "nodemap", "controls"):
+    for k_ in ("junctions", "storage", "orifices", "xsections", "coords", "nodemap", "controls", "pumps", "curves"):
         st1d[k_] += bl[k_]
     weirs_all = (sw["weirs"] if sw else []) + bl["weirs"]
     outlets_all = (sw["outlets"] if sw else []) + bl["outlets"]
