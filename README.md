@@ -50,6 +50,9 @@ people, buildings, roads and key sites affected, water getting into buildings, a
   offers needs your consent. Manholes are coupled to the surface through gullies and covers (solid, grated or
   sealed), open channels carry the part of the channel the LiDAR can't see, and results show what the network
   took in, spilled and carried away.
+- **Your own culverts and defences**: add a GeoJSON, GeoPackage or zipped shapefile of culverts (with sizes) or
+  defences (with crest levels), such as a council's records, in Area data. In England and Wales culverts from the
+  Environment Agency's River Obstacles inventory are added automatically where OpenStreetMap misses them.
 - **Your own buildings**: add a building from an IFC model, a point cloud (LAS, LAZ, E57, XYZ, PTS, CSV) or a
   mesh from a phone scan or photogrammetry (OBJ, PLY, GLB, glTF), or click a building on the map to replace it.
   Georeferenced files land in place; others are dragged and rotated on the map, and phone scans are levelled on

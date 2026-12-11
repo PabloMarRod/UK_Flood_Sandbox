@@ -658,10 +658,11 @@ def culvert_size(c, user=None):
     if u:
         w = float(u["width"]); return u.get("shape", "circular"), w, float(u.get("height") or w), "your entry"
     t = c.get("tags", {}); d, w, h = _size_tag(t.get("diameter")), _size_tag(t.get("width")), _size_tag(t.get("height"))
-    if d: return "circular", d, d, "OpenStreetMap"
-    if w and h: return "box", w, h, "OpenStreetMap"
+    lab = c["source"] if str(c.get("source", "")).startswith("your file") else "OpenStreetMap"
+    if d: return "circular", d, d, lab
+    if w and h: return "box", w, h, lab
     shp, gw, gh = CULVERT_GUESS.get(c.get("waterway"), ("circular", 0.9, 0.9))
-    if w: return "box", w, min(gh, w), "OpenStreetMap width, height estimated"
+    if w: return "box", w, min(gh, w), f"{lab} width, height estimated"
     return shp, gw, gh, "estimated"
 
 

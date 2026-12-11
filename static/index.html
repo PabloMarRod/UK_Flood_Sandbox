@@ -585,6 +585,14 @@ label.chk.big{font-size:14px;color:var(--ink)}
         <button type="button" class="linkbtn" id="sewerRemove2" hidden>Remove</button>
       </div>
     </section>
+    <section class="dsec" aria-labelledby="dsecLocal">
+      <h3 id="dsecLocal">Local data</h3>
+      <div class="dstatus" id="localInfo">Add culverts or defences you hold (a council's records, a local survey): a GeoJSON,
+        a GeoPackage, or a .zip of shapefiles.</div>
+      <div class="dacts"><label class="ghost sm" style="cursor:pointer">Add a file<input type="file" id="localFile" accept=".geojson,.json,.gpkg,.zip" hidden></label></div>
+      <div id="localCheck"></div>
+      <div id="localList" class="culvlist"></div>
+    </section>
     <section class="dsec" aria-labelledby="dsecCulv">
       <h3 id="dsecCulv">Culverts</h3>
       <div class="dstatus" id="culvInfo">No culverts found in this area.</div>
@@ -2538,6 +2546,44 @@ function dataSummary(){
 }
 /* ---------------- culverts: sizes you know, OpenStreetMap's, or estimates ---------------- */
 const culvSize = c => c.shape === 'box' ? `${c.width} × ${c.height} m box` : `${c.width} m pipe`;
+/* Local data: upload a GIS file, see what each layer looks like, choose what each becomes, add it */
+async function loadLocal(){
+  if(!AREA) return;
+  try { const r = await fetch('/api/local/' + AREA.id).then(r => r.json()); renderLocal(r.files || []); } catch(e){}
+}
+function renderLocal(files){
+  $('localList').innerHTML = files.map(f => `<div class="culv"><div><b>${esc(f.file)}</b><br>${[f.culverts ? `${f.culverts} culvert${f.culverts > 1 ? 's' : ''}` : '',
+    f.defences ? `${f.defences} defence${f.defences > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ')}</div>
+    <div><button type="button" class="linkbtn" data-localrm="${esc(f.file)}">Remove</button></div></div>`).join('');
+  $('localList').querySelectorAll('[data-localrm]').forEach(b => b.onclick = async () => {
+    $('localInfo').textContent = 'Removing and rebuilding the model…';
+    const r = await fetch(`/api/local/${AREA.id}/remove`, {method: 'POST', body: JSON.stringify({file: b.dataset.localrm})}).then(r => r.json());
+    $('localInfo').textContent = 'Removed.'; renderLocal(r.files || []); loadCulverts && loadCulverts();
+  });
+}
+$('localFile').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return; e.target.value = '';
+  $('localInfo').textContent = `Reading ${f.name}…`; $('localCheck').innerHTML = '';
+  let r;
+  try { r = await fetch(`/api/local/${AREA.id}/upload?name=${encodeURIComponent(f.name)}`, {method: 'POST', body: f}).then(async x => { const j = await x.json(); if(!x.ok) throw new Error(j.error); return j; }); }
+  catch(err){ $('localInfo').textContent = err.message; return; }
+  $('localInfo').textContent = `${r.name}: ${r.layers.length} layer${r.layers.length === 1 ? '' : 's'}. Choose what each becomes, then add.`;
+  $('localCheck').innerHTML = r.layers.map((L, k) => `<div class="culv"><div><b>${esc(L.name)}</b> · ${L.count} ${L.geometry === 'line' ? 'lines' : L.geometry === 'point' ? 'points' : 'features'}, ${L.inside} in the area
+      ${L.issues.map(i => `<br><span class="src est">${esc(i)}</span>`).join('')}</div>
+      <div><select data-layer="${k}">${[['culverts', 'culverts'], ['defences', 'defences'], ['both', 'both, by crest level'], ['ignore', 'leave out']].map(([v, t]) =>
+        `<option value="${v}"${v === L.kind ? ' selected' : ''}${L.geometry !== 'line' && v !== 'ignore' ? ' disabled' : ''}>${t}</option>`).join('')}</select></div></div>`).join('')
+    + `<div class="dacts"><button type="button" class="primary sm" id="localAdd">Add to the area</button> <button type="button" class="linkbtn" id="localCancel">Cancel</button></div>`;
+  $('localCancel').onclick = () => { $('localCheck').innerHTML = ''; $('localInfo').textContent = ''; };
+  $('localAdd').onclick = async () => {
+    const choices = Object.fromEntries([...$('localCheck').querySelectorAll('[data-layer]')].map(sel => [r.layers[+sel.dataset.layer].name, sel.value]));
+    $('localInfo').textContent = 'Adding and rebuilding the model…'; $('localCheck').innerHTML = '';
+    const s = await fetch(`/api/local/${AREA.id}/save`, {method: 'POST', body: JSON.stringify({choices})}).then(r => r.json());
+    const a = s.added || {};
+    const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    $('localInfo').textContent = `Added ${[a.culverts ? pl(a.culverts, 'culvert') : '', a.defences ? pl(a.defences, 'defence') : ''].filter(Boolean).join(' and ') || 'nothing'} from ${r.name}. They are in every run from now on.`;
+    renderLocal(s.files || []); loadCulverts && loadCulverts();
+  };
+};
 function renderCulverts(list, mapped){
   const est = list.filter(c => c.source !== 'your entry' && !c.source.startsWith('OpenStreetMap')).length;
   $('culvInfo').textContent = !list.length ? (mapped ? `${mapped} culverts are mapped, but none has both ends inside the area.` : 'No culverts found in this area.')
@@ -2579,7 +2625,7 @@ async function loadCulverts(){
   const r = await fetch(`/api/culverts/${AREA.id}`).then(x => x.json()).catch(() => null);
   if(r && !r.error) renderCulverts(r.culverts, r.mapped);
 }
-$('dataBtn').onclick = () => { loadCulverts(); $('dlgData').showModal(); };
+$('dataBtn').onclick = () => { loadCulverts(); loadLocal(); $('dlgData').showModal(); };
 $('dataClose').onclick = () => $('dlgData').close();
 $('sewerRemove2').onclick = async () => {
   if(!confirm('Remove the drainage network from this area?')) return;

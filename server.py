@@ -146,6 +146,44 @@ class Handler(BaseHTTPRequestHandler):
             try: self._send(500, {"error": f"server error: {e}"})
             except Exception: pass
 
+    def _local_post(self, p):
+        """Local data: /api/local/<area>/upload?name= (raw GIS file: layers found), /save ({choices}), /remove ({file})."""
+        import localdata
+        from urllib.parse import urlparse, parse_qs
+        parts = p.strip("/").split("/")
+        if len(parts) != 4:
+            return self._send(404, {"error": "not found"})
+        try:
+            A = areas.load(parts[2])
+        except ValueError as e:
+            return self._send(404, {"error": str(e)})
+        up = Path(A["dir"]) / "local_upload"; act = parts[3]; n = int(self.headers.get("Content-Length", 0))
+        if act == "upload":
+            if n > localdata.MAX_UPLOAD:
+                return self._send(413, {"error": f"The file is larger than {localdata.MAX_UPLOAD // 1_000_000} MB."})
+            name = Path(parse_qs(urlparse(self.path).query).get("name", ["data"])[0]).name; ext = Path(name).suffix.lower()
+            if ext not in (".geojson", ".json", ".gpkg", ".zip"):
+                return self._send(400, {"error": "Upload a GeoJSON, a GeoPackage (.gpkg) or a .zip holding shapefiles."})
+            shutil.rmtree(up, ignore_errors=True); up.mkdir(parents=True)
+            f = up / (Path(name).stem + (".geojson" if ext == ".json" else ext)); f.write_bytes(self.rfile.read(n))   # layer names follow it
+            (up / "name.txt").write_text(name)
+            try:
+                return self._send(200, dict(name=name, layers=localdata.check(A, f, up / "x")))
+            except Exception as e:
+                return self._send(400, {"error": f"Couldn't read the file: {e}"})
+        body = json.loads(self.rfile.read(n) or b"{}")
+        if act == "save":
+            f = next((x for x in sorted(up.iterdir()) if x.is_file() and x.name != "name.txt"), None) if up.exists() else None
+            if f is None:
+                return self._send(400, {"error": "Upload the file again."})
+            added = localdata.save(A, f, up / "x", body.get("choices") or {}, (up / "name.txt").read_text())
+        elif act == "remove":
+            localdata.remove(A, str(body.get("file", ""))); added = {}
+        else:
+            return self._send(404, {"error": "not found"})
+        areas.build_mesh(A); (Path(A["dir"]) / "cache" / "scene.json").unlink(missing_ok=True)      # rebuilt with them
+        return self._send(200, dict(added=added, files=localdata.listing(A)))
+
     def _sewer_post(self, p):
         """Drainage network import: /api/sewer/<area>/upload (raw file), /check (mapping, accepted fixes, save), /remove."""
         import sewer
@@ -355,6 +393,12 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/areas":
             return self._send(200, {"areas": areas.listing(), "k": core.k_per_cell(), "max_cells": areas.MAX_CELLS, "hard_cells": areas.ceiling_cells(),
                                     "max_run_s": core.MAX_RUN_S})
+        if p.startswith("/api/local/"):               # the area's local data, by file
+            import localdata
+            try:
+                return self._send(200, dict(files=localdata.listing(areas.load(p.split("/")[3]))))
+            except (ValueError, IndexError) as e:
+                return self._send(404, {"error": str(e)})
         if p.startswith("/api/culverts/"):            # the area's culverts and their sizes
             try:
                 A = areas.load(p.rsplit("/", 1)[1])
@@ -472,6 +516,8 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path.split("?")[0]
         if p.startswith("/api/sewer/"):
             return self._sewer_post(p)
+        if p.startswith("/api/local/"):
+            return self._local_post(p)
         if p.startswith("/api/ifc/"):
             return self._ifc_post(p)
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")

@@ -796,3 +796,16 @@ length, so each is routed along the mapped watercourse it lies on (within 15 m),
 assumed 10 m, centred on the point, and that reach is no longer cut into the terrain as open channel. Points within
 15 m of a culvert OpenStreetMap already maps are left out. The area's Area data list says which culverts came from
 it. Areas prepared before this was added need preparing again to pick it up.
+
+## Local data
+
+Area data takes GIS files you hold: a council's culvert records, a local defence survey. A GeoJSON, GeoPackage or
+zipped shapefile is read layer by layer and each line layer is offered as culverts, defences, or both (features
+with a crest level are defences, the rest culverts), guessed from its name and fields and changed by you before
+anything is added. Coordinates are reprojected to British National Grid; a layer without a coordinate system is
+taken as British National Grid (as is a GeoJSON whose coordinates are plainly grid coordinates), and a layer whose
+system can't be identified is refused. Culvert sizes come from diameter, width and height fields (values over 20
+taken as millimetres); defences need a crest level in m AOD, and lines without one are left out. Local culverts
+replace OpenStreetMap culverts they overlap and stop the open channel they run along being cut into the terrain;
+local defences join the national ones. Everything added keeps the name of its file, can be removed by file, and
+the model is rebuilt with it.

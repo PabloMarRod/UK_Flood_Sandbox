@@ -329,13 +329,11 @@ def fetch_defences(A, status=lambda m: None):
 
 def _defence_lines(A):
     """Defence lines (BNG) with a crest level; natural high ground is already in the terrain."""
-    from shapely.geometry import shape
+    from shapely.geometry import shape, LineString
     from shapely.ops import transform as sh_tf
     from pyproj import Transformer
     p = Path(A["dir"]) / "data" / "defences.json"
-    if not p.exists():
-        return [], False
-    d = json.loads(p.read_text())
+    d = json.loads(p.read_text()) if p.exists() else {}          # (an area can have local defences without these)
     tf = Transformer.from_crs(4326, 27700, always_xy=True).transform
     out = []
     for f in d.get("features") or []:
@@ -371,7 +369,10 @@ def _defence_lines(A):
                 if len(vals) >= 3:
                     out.append(dict(geom=geom, crest=float(np.median(vals)), kind=f"{pr.get('subtype') or 'Defence'} (crest estimated from LiDAR)",
                                     id=pr.get("amxid")))
-    return out, d.get("available", False)
+    import localdata                                          # defences from the user's own files
+    out += [dict(geom=LineString(it["pts"]), crest=float(it["crest"]), kind=f"From {it['file']}", id=it["id"])
+            for it in localdata.load(A, "defences") if len(it["pts"]) > 1]
+    return out, d.get("available", False) or bool(localdata.load(A, "defences"))
 
 
 # ------------------------------------------------------------------ mesh
@@ -434,6 +435,21 @@ def build_mesh(A):
         elif closed and tg.get("natural") in ("wood", "scrub"): wood.append(Polygon(pts).buffer(0))
         elif closed and (tg.get("landuse") in GREENS or tg.get("leisure") in GREENS): green.append(Polygon(pts).buffer(0))
         elif closed and tg.get("amenity") == "parking": parking.append(Polygon(pts).buffer(0))
+    # culverts from the user's own files: they replace OpenStreetMap culverts they overlap, and the open channel they run
+    # along is no longer cut into the terrain
+    import localdata
+    for it in localdata.load(A, "culverts"):
+        g = LineString(it["pts"])
+        if g.length < 1: continue
+        culvert_list = [c for c in culvert_list if LineString(c["pts"]).hausdorff_distance(g) > 8]
+        culvert_list.append(dict(id=f"lc{it['id']}", name=it["name"], waterway="stream", pts=it["pts"], source=f"your file {it['file']}",
+                                 tags={k: f"{v:.3f}m" for k, v in (it.get("size") or {}).items()}))
+        culverts += 1
+        for q in range(len(river)):
+            if river[q].distance(g) < 5:
+                rest = river[q].difference(g.buffer(5))
+                river[q] = rest if not rest.is_empty else river[q]
+        river = [x for r_ in river for x in getattr(r_, "geoms", [r_]) if x.length > 0.5]
     # culverts in the EA River Obstacles inventory that OpenStreetMap maps as open channel: routed as culverts along
     # the watercourse they sit on (their recorded length, or OBSTACLE_CULVERT_LEN), and no longer cut as open channel
     obst = Path(A["dir"]) / "data" / "obstacles.json"
