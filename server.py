@@ -386,6 +386,8 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._send(404, {"error": str(e)})
             return self._send(200, sewer.geojson(A) or {"none": True})
+        if p == "/diagram.html":
+            return self._send(200, (ROOT / "static" / "diagram.html").read_bytes(), "text/html; charset=utf-8")
         if p == "/view3d.js":
             return self._send(200, (ROOT / "static" / "view3d.js").read_bytes(), "application/javascript; charset=utf-8")
         if p in ("/", "/index.html"):
@@ -393,6 +395,21 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/areas":
             return self._send(200, {"areas": areas.listing(), "k": core.k_per_cell(), "max_cells": areas.MAX_CELLS, "hard_cells": areas.ceiling_cells(),
                                     "max_run_s": core.MAX_RUN_S})
+        if p.startswith("/api/diagram/"):             # the water system diagram of a run: JSON, or /drawio to download
+            import diagram
+            parts = p.split("/"); rid = parts[3] if len(parts) > 3 else ""; run = RUNS / rid
+            if not rid or "/" in rid or ".." in rid or not (run / "result.json").exists():
+                return self._send(404, {"error": "run not found"})
+            try:
+                d = diagram.build(run)
+            except ValueError as ex:
+                return self._send(400, {"error": str(ex)})
+            if len(parts) > 4 and parts[4] == "drawio":
+                body = diagram.drawio(d).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/xml")
+                self.send_header("Content-Disposition", f'attachment; filename="water diagram {rid}.drawio"')
+                self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body); return
+            return self._send(200, d)
         if p.startswith("/api/local/"):               # the area's local data, by file
             import localdata
             try:

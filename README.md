@@ -67,6 +67,9 @@ people, buildings, roads and key sites affected, water getting into buildings, a
 - **Results**: depth over time, maximum depth and speed, hazard to people (Defra/EA method), buildings, roads and
   key sites affected, indicative damage (JRC depth-damage functions), a comparison with the EA national
   surface-water map, and a "difference" view between runs.
+- **Water diagram**: after a run, a diagram of where the water came from (rain, rivers, a burst main, the tide), what
+  carried it (roofs, the ground surface, the drainage network, the measures in that run) and where it ended up,
+  with the run's volumes; downloadable as a picture or as an editable draw.io file.
 - **3D view**: the model's own terrain with buildings whose roofs (gabled, hipped or flat, sloping with the
   street) are fitted to the LiDAR surface model, trees from the same survey, the measures you draw, and the water
   at each moment, shallow water fading out so thin films don't hide the ground.

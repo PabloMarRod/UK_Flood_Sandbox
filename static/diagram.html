@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where the water went · UK Flood Sandbox</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#16303a;--muted:#5b6e75;--line:#d5dde0;--bg:#f4f6f7;--in:#3d7ab8;--land:#3d7a3a;--net:#b08a1e;--measure:#7a5a9a;--fate:#5b6e75}
+body{margin:0;font-family:'Public Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px 24px 6px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--muted);font-size:14px;max-width:820px}.note{color:#8a5a1f;font-size:13px;margin-top:6px}
+.acts{display:flex;gap:8px;flex-shrink:0}button{font:inherit;font-size:13px;padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
+button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+#wrap{padding:6px 24px 24px;overflow:auto}svg{background:#fff;border:1px solid var(--line);border-radius:12px;display:block}
+.colh{font-size:13px;font-weight:700;fill:var(--muted);text-anchor:middle;letter-spacing:.02em}
+.box rect{rx:10;stroke-width:1.5}.box .t{font-size:13px;font-weight:700;fill:var(--ink)}.box .v{font-size:13px;fill:var(--ink)}.box .s{font-size:11px;fill:var(--muted)}
+.flow{fill:none;stroke-linecap:round;opacity:.55}.flow.link{stroke-dasharray:4 4;opacity:.7}.fl{font-size:11px;fill:var(--ink);paint-order:stroke;stroke:#fff;stroke-width:3px}
+footer{padding:0 24px 24px;color:var(--muted);font-size:12px;max-width:980px}
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="title">Where the water went</h1><div class="sub" id="desc"></div><div class="note" id="note" hidden></div></div>
+  <div class="acts"><button id="svgBtn">Download picture (SVG)</button><button class="primary" id="drawioBtn">Download editable (draw.io)</button></div>
+</header>
+<div id="wrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<footer id="foot">Volumes are totals over the run, in cubic metres, from the model's own water balance. Arrow widths follow the volumes.
+  Measures are shown where they act: on the ground surface. The drainage network's water taken in and carried out are measured at
+  different places (gullies and outfalls), so they need not match. Results are indicative.</footer>
+<script>
+const qs = new URLSearchParams(location.search), run = qs.get('run');
+const C = {in: '#3d7ab8', land: '#3d7a3a', net: '#b08a1e', measure: '#7a5a9a', fate: '#5b6e75'}, F = {in: '#e8f0f9', land: '#e7f1e6', net: '#fbf3dc', measure: '#efe8f5', fate: '#eef1f2'};
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const m3 = v => `${Math.round(v).toLocaleString('en-GB')} m³`;
+if(qs.get('desc')) document.getElementById('desc').textContent = qs.get('desc');
+if(qs.get('changed') === '1'){ const n = document.getElementById('note'); n.hidden = false; n.textContent = 'This run was made before your latest changes. Run again to see them.'; }
+fetch('/api/diagram/' + encodeURIComponent(run)).then(r => r.json()).then(d => {
+  if(d.error){ document.getElementById('title').textContent = 'No diagram for this run: ' + d.error; return; }
+  document.title = d.title + ' · UK Flood Sandbox';
+  // layout: what carries water sits below the row of final destinations, so the main flows from the ground surface
+  // to them run straight across; the ground surface is a tall hub beside them
+  const W = 250, H = 84, GX = 330, GY = 112, X0 = 30, Y0 = 60, pos = {}, count = {};
+  const fates = d.nodes.filter(n => n.col === 3).length;
+  for(const n of d.nodes){
+    let k = count[n.col] = (count[n.col] ?? -1) + 1;
+    if(n.col === 2) k += fates;                                         // carriers below the destinations
+    pos[n.id] = {x: X0 + n.col * GX, y: Y0 + k * GY, h: H, n};
+  }
+  const rows = Math.max(fates, ...Object.entries(count).map(([c, k]) => k + 1 + (+c === 2 ? fates : 0)));
+  const sf = pos.surface, top = pos.roofs ? 1 : 0;
+  if(sf){ sf.y = Y0 + top * GY; sf.h = (rows - top) * GY - (GY - H); }
+  const width = X0 * 2 + 3 * GX + W, height = Y0 + rows * GY + 10;
+  const vmax = Math.max(1, ...d.flows.map(f => f.volume)), out = {}, inn = {};
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Public Sans, system-ui, sans-serif">`;
+  s += d.columns.map((c, k) => `<text class="colh" x="${X0 + k * GX + W / 2}" y="34">${esc(c.toUpperCase())}</text>`).join('');
+  for(const f of d.flows){                      // spread arrows along each box's edge so they don't sit on top of each other
+    const a = pos[f.source], b = pos[f.target]; if(!a || !b) continue;
+    const w = f.link ? 1.5 : 2 + 14 * f.volume / vmax, col = C[a.n.kind], lab = f.link ? '' : m3(f.volume) + (f.label ? ' ' + esc(f.label) : '');
+    let path, lx, ly, anchor = 'end';
+    if(a.n.col === b.n.col){                                              // down the column (roofs to the ground)
+      const x = a.x + W / 2; path = `M${x},${a.y + a.h} L${x},${b.y}`; lx = x + 8; ly = (a.y + a.h + b.y) / 2 + 4; anchor = 'start';
+    } else {
+      const back = b.n.col < a.n.col, oa = (out[f.source] = (out[f.source] ?? 0) + 1), ob = (inn[f.target] = (inn[f.target] ?? 0) + 1);
+      const x1 = back ? a.x : a.x + W, x2 = back ? b.x + W : b.x;
+      // leave the hub level with the target where it can, so the main flows run straight
+      const y2 = b.y + Math.min(b.h - 12, 18 + (ob - 1) * 16), y1 = a.n.id === 'surface' && y2 > a.y && y2 < a.y + a.h ? y2 : a.y + Math.min(a.h - 12, 18 + (oa - 1) * 16);
+      const mx = (x1 + x2) / 2; path = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
+      lx = back ? x2 + 8 : x2 - 8; ly = y2 - 7; anchor = back ? 'start' : 'end';
+    }
+    s += `<path class="flow${f.link ? ' link' : ''}" d="${path}" stroke="${col}" stroke-width="${w.toFixed(1)}"/>`;
+    if(lab) s += `<text class="fl" x="${lx}" y="${ly}" text-anchor="${anchor}">${lab}</text>`;
+  }
+  for(const {x, y, h, n} of Object.values(pos)){
+    s += `<g class="box"><rect x="${x}" y="${y}" width="${W}" height="${h}" fill="${F[n.kind]}" stroke="${C[n.kind]}" rx="10"/>`
+      + `<text class="t" x="${x + 12}" y="${y + 22}">${esc(n.label)}</text>`
+      + (n.volume ? `<text class="v" x="${x + 12}" y="${y + 41}">${m3(n.volume)}</text>` : '')
+      + (n.sub ? `<foreignObject x="${x + 10}" y="${y + (n.volume ? 46 : 28)}" width="${W - 20}" height="${H - (n.volume ? 48 : 30)}"><div xmlns="http://www.w3.org/1999/xhtml" style="font:11px/1.3 'Public Sans',sans-serif;color:#5b6e75;overflow:hidden">${esc(n.sub)}</div></foreignObject>` : '')
+      + `</g>`;
+  }
+  s += '</svg>';
+  document.getElementById('svg').outerHTML = s.replace('<svg ', '<svg id="svg" ');
+  document.getElementById('title').textContent = `Where the water went: ${m3(d.total_in)} in over ${Math.round(d.minutes / 60 * 10) / 10} h`
+    + (d.balance_error_pct != null ? ` (water balance error ${Math.abs(d.balance_error_pct).toFixed(2)}%)` : '');
+});
+document.getElementById('drawioBtn').onclick = () => { location.href = `/api/diagram/${encodeURIComponent(run)}/drawio`; };
+document.getElementById('svgBtn').onclick = () => {
+  const blob = new Blob([document.getElementById('svg').outerHTML], {type: 'image/svg+xml'}), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `water diagram ${run}.svg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+</script>
+</body>
+</html>

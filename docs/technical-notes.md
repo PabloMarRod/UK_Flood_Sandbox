@@ -809,3 +809,14 @@ taken as millimetres); defences need a crest level in m AOD, and lines without o
 replace OpenStreetMap culverts they overlap and stop the open channel they run along being cut into the terrain;
 local defences join the national ones. Everything added keeps the name of its file, can be removed by file, and
 the model is rebuilt with it.
+
+## Water diagram
+
+After a run, the Water diagram button (bottom right) opens a diagram of that run's water system in a new tab:
+water in (rain, split between roofs and open ground, rivers, a burst main, the tide, water already there), where
+it lands (roofs, the ground surface), what carries it (the drainage network, and the measures of the run grouped
+by kind) and where it ends up (left the area, soaked in, held in pipes and storage, still on the surface). Volumes
+are the run's own water balance totals, so they add up to the water that came in, less the balance error shown.
+The drainage network's water taken in and carried out are measured at gullies and outfalls and need not match.
+The diagram always describes the run on screen, from that run's own files; if measures have been changed since,
+it says so. It downloads as an SVG picture or as an editable draw.io file.
