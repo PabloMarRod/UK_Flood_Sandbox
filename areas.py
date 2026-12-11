@@ -261,6 +261,35 @@ DEFENCES = ("https://environment.data.gov.uk/spatialdata/spatial-flood-defences-
             "ogc/features/v1/collections/Spatial_Flood_Defences_Including_Standardised_Attributes/items")
 
 
+RIVER_OBSTACLES = ("https://services3.arcgis.com/Bb8lfThdhugyc4G3/arcgis/rest/services/"
+                   "River_Obstacles_Hub_-_Obstacles_Data_Public_View/FeatureServer/0/query")
+OBSTACLE_CULVERT_LEN = 10.0     # m, length assumed for a River Obstacles culvert without a recorded length
+OBSTACLE_SNAP = 15.0            # m, furthest a culvert point is joined to a mapped watercourse
+
+
+def fetch_obstacles(A, status=lambda m: None):
+    """Culverts in the Environment Agency's River Obstacles inventory (England and Wales, held by The Rivers Trust;
+    Open Government Licence) inside the area: points with their recorded length where there is one. They add
+    culverts OpenStreetMap does not map as culverts; build_mesh routes them along the watercourse they sit on."""
+    import requests
+    status("Downloading culverts from River Obstacles")
+    x0, y0, x1, y1 = _bbox(A, 30); out = []
+    try:
+        r = requests.get(RIVER_OBSTACLES, timeout=60, params=dict(
+            where="obstacle_type='culvert'", geometry=f"{x0},{y0},{x1},{y1}", geometryType="esriGeometryEnvelope", inSR=27700,
+            spatialRel="esriSpatialRelIntersects", outSR=27700, f="json", resultRecordCount=2000,
+            outFields="objectid,site_name,watercourse,longitudinal_length,height,verification_status"))
+        for f in r.json().get("features", []):
+            a, g = f["attributes"], f.get("geometry") or {}
+            if "x" in g:
+                out.append(dict(id=a["objectid"], x=round(g["x"], 1), y=round(g["y"], 1), name=a.get("site_name") or a.get("watercourse"),
+                                length=a.get("longitudinal_length"), height=a.get("height"), verified=a.get("verification_status")))
+    except Exception as e:                                     # optional data: the area still builds without it
+        status(f"River Obstacles not available ({e.__class__.__name__}); continuing without it")
+    (Path(A["dir"]) / "data" / "obstacles.json").write_text(json.dumps(out))
+    return out
+
+
 def fetch_defences(A, status=lambda m: None):
     """Environment Agency Spatial Flood Defences (England) inside the area, with crest levels."""
     import requests
@@ -405,6 +434,27 @@ def build_mesh(A):
         elif closed and tg.get("natural") in ("wood", "scrub"): wood.append(Polygon(pts).buffer(0))
         elif closed and (tg.get("landuse") in GREENS or tg.get("leisure") in GREENS): green.append(Polygon(pts).buffer(0))
         elif closed and tg.get("amenity") == "parking": parking.append(Polygon(pts).buffer(0))
+    # culverts in the EA River Obstacles inventory that OpenStreetMap maps as open channel: routed as culverts along
+    # the watercourse they sit on (their recorded length, or OBSTACLE_CULVERT_LEN), and no longer cut as open channel
+    obst = Path(A["dir"]) / "data" / "obstacles.json"
+    if not F.get("legacy_rivers") and obst.exists() and river:
+        from shapely.ops import substring
+        mapped = unary_union([LineString(c["pts"]) for c in culvert_list]) if culvert_list else None
+        for o in json.loads(obst.read_text()):
+            pt = Point(o["x"], o["y"])
+            if mapped is not None and mapped.distance(pt) <= OBSTACLE_SNAP: continue          # already mapped
+            k = min(range(len(river)), key=lambda q: river[q].distance(pt))
+            ln = river[k]
+            if ln.geom_type != "LineString" or ln.distance(pt) > OBSTACLE_SNAP: continue
+            L = float(o.get("length") or 0) or OBSTACLE_CULVERT_LEN; s0 = ln.project(pt)
+            seg = substring(ln, max(0.0, s0 - L / 2), min(ln.length, s0 + L / 2))
+            if seg.length < 1: continue
+            culvert_list.append(dict(id=f"ro{o['id']}", name=o.get("name") or "Culvert (River Obstacles)", waterway="stream",
+                                     pts=[[round(x, 1), round(y, 1)] for x, y in seg.coords], source="EA River Obstacles",
+                                     tags={k_: v for k_, v in (("length", o.get("length")), ("height", o.get("height"))) if v}))
+            culverts += 1
+            rest = ln.difference(seg.buffer(0.5))
+            river[k:k + 1] = [g for g in getattr(rest, "geoms", [rest]) if g.length > 0.5] or [ln]
     river_ln = unary_union(river) if river else None
 
     gt = from_origin(X0, Y1, H, H)

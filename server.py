@@ -94,7 +94,8 @@ def culvert_rows(A):
         shp, w, h, src = core.culvert_size(c, A.get("culverts_user"))
         mid = LineString(c["pts"]).interpolate(0.5, normalized=True); lon, lat = inv.transform(mid.x, mid.y)
         rows.append(dict(id=c["id"], name=c["name"], waterway=c["waterway"], length=round(LineString(c["pts"]).length),
-                         shape=shp, width=round(w, 2), height=round(h, 2), source=src, at=[round(lat, 6), round(lon, 6)]))
+                         shape=shp, width=round(w, 2), height=round(h, 2), source=src, at=[round(lat, 6), round(lon, 6)],
+                         found_in=c.get("source", "OpenStreetMap")))
     return rows
 
 

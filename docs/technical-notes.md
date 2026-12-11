@@ -789,3 +789,10 @@ opening. Sizes come, in order, from the size you enter in Area data, from OpenSt
 height tags, or from an assumed size for the kind of watercourse (ditch or drain 0.6 m pipe, stream 1.2 m pipe,
 river 3 x 2 m box), labelled as estimated. The scenario's culvert blockage narrows every culvert's opening (and
 its chambers) by that share. Culverts with an end outside the area, and canal culverts, are listed but not routed.
+
+In England and Wales the Environment Agency's River Obstacles inventory (held by The Rivers Trust, Open Government
+Licence) adds culverts that OpenStreetMap maps as open channel. It records culverts as points, mostly without a
+length, so each is routed along the mapped watercourse it lies on (within 15 m), over its recorded length or an
+assumed 10 m, centred on the point, and that reach is no longer cut into the terrain as open channel. Points within
+15 m of a culvert OpenStreetMap already maps are left out. The area's Area data list says which culverts came from
+it. Areas prepared before this was added need preparing again to pick it up.

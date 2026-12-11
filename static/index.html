@@ -2545,7 +2545,7 @@ function renderCulverts(list, mapped){
   $('culvList').innerHTML = '';
   for(const c of list){
     const row = document.createElement('div'); row.className = 'culv';
-    row.innerHTML = `<div><b>${c.name}</b> · ${c.length} m long<br>${culvSize(c)} <span class="src ${c.source === 'estimated' ? 'est' : ''}">(${c.source})</span></div>
+    row.innerHTML = `<div><b>${c.name}</b> · ${c.length} m long${c.found_in && c.found_in !== 'OpenStreetMap' ? ` · from ${c.found_in}` : ''}<br>${culvSize(c)} <span class="src ${c.source === 'estimated' ? 'est' : ''}">(${c.source})</span></div>
       <div><button type="button" class="linkbtn" data-act="show">Show</button> · <button type="button" class="linkbtn" data-act="edit">Edit size</button>${c.source === 'your entry' ? ' · <button type="button" class="linkbtn" data-act="reset">Use estimate</button>' : ''}</div>`;
     row.querySelector('[data-act=edit]').onclick = () => {
       if(row.querySelector('form')) return;

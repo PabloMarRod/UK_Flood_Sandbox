@@ -17,6 +17,7 @@ try:
     areas.fetch_dtm(A, lambda m: put(state="running", step=m))
     areas.fetch_osm(A, lambda m: put(state="running", step=m))
     areas.fetch_defences(A, lambda m: put(state="running", step=m))
+    areas.fetch_obstacles(A, lambda m: put(state="running", step=m))
     put(state="running", step="Building the mesh")
     meta = areas.build_mesh(A)
     put(state="running", step="Preparing map layers")
