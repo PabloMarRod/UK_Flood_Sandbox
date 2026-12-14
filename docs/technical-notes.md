@@ -810,13 +810,15 @@ replace OpenStreetMap culverts they overlap and stop the open channel they run a
 local defences join the national ones. Everything added keeps the name of its file, can be removed by file, and
 the model is rebuilt with it.
 
-## Water diagram
+## Water balance diagram
 
-After a run, the Water diagram button (bottom right) opens a diagram of that run's water system in a new tab:
-water in (rain, split between roofs and open ground, rivers, a burst main, the tide, water already there), where
-it lands (roofs, the ground surface), what carries it (the drainage network, and the measures of the run grouped
-by kind) and where it ends up (left the area, soaked in, held in pipes and storage, still on the surface). Volumes
-are the run's own water balance totals, so they add up to the water that came in, less the balance error shown.
-The drainage network's water taken in and carried out are measured at gullies and outfalls and need not match.
-The diagram always describes the run on screen, from that run's own files; if measures have been changed since,
-it says so. It downloads as an SVG picture or as an editable draw.io file.
+After a run, the Water balance button (bottom right) opens a diagram of that run in a new tab. Its columns follow
+the source-pathway-receptor model used in UK flood risk work (the receptors, people and property, are reported in
+the results) and the water balance: sources (rainfall, fluvial inflow, tidal inflow, a water main burst, initial
+storage); runoff surfaces (roof runoff to downpipes, overland flow on the 2D surface); pathways and measures (the
+below-ground drainage network, and the run's measures grouped by kind); and outflows, losses and storage (outflow
+from the model area, infiltration losses, storage in 1D elements, surface storage at the end of the run). Volumes
+are the run's mass balance totals, so they add up to the total inflow, less the mass balance error shown. Gully
+inflow and outfall discharge of the drainage network are measured at different points and need not balance. The
+diagram always describes the run on screen, from that run's own files; if measures have been changed since, it
+says so. It downloads as an SVG picture or as an editable draw.io file.

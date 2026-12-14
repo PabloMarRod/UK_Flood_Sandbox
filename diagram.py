@@ -1,6 +1,6 @@
-"""The water system diagram for a run: where the water came from (rain, rivers, a burst main, the tide), what it
-passed through (roofs, the ground surface, the drainage network, culverts, storage, the measures in that run) and
-where it ended up (left the area, soaked in, held in storage, still on the surface), with the volumes of that run.
+"""The water balance diagram for a run, after the source-pathway-receptor model: sources (rainfall, fluvial and
+tidal inflow, a water main burst), runoff surfaces (roofs, overland flow on the 2D surface), pathways and measures
+(the drainage network, the measures in that run) and outflows, losses and storage, with the volumes of that run.
 Built from the run's own files only, so it always matches the results it sits beside. build() gives nodes and
 flows for the page (static/diagram.html); drawio() writes the same as an editable draw.io file.
 """
@@ -14,7 +14,8 @@ KIND = {  # the four kinds of measure, as in the measures bar
                                  "reconnect", "offline", "remeander", "saltmarsh", "seagrass", "realign", "nourish"),
     "Sustainable drainage": ("permeable", "raingarden", "swale", "trench", "greenroof", "blueroof", "butts", "basin", "pond", "tank"),
     "Property flood resilience": ("resist", "recover", "pfrbld")}
-COLS = ["Water in", "Where it lands", "What carries it", "Where it ends up"]
+# columns after the source-pathway-receptor model (receptors are in the results) and the water balance
+COLS = ["Sources", "Runoff surfaces", "Pathways and measures", "Outflows, losses and storage"]
 
 
 def build(run_dir):
@@ -29,22 +30,22 @@ def build(run_dir):
     v = {k: float(s.get(k) or 0) for k in ("v_rain", "v_roof", "v_river", "v_burst", "v_est_in", "v_init", "v_out", "v_infil", "v_stored",
                                            "v_1d_held", "v_sewer_in", "v_sewer_spill", "v_sewer_out")}
     # in
-    node("rain", "Rain", 0, "in", v["v_rain"] + v["v_roof"], f"{s.get('rain_mm', 0):g} mm, peak {s.get('peak_mm_h', 0):g} mm/h")
-    if v["v_river"]: node("river", "Rivers flowing in", 0, "in", v["v_river"], "the river at the area's edge" if not p.get("rivers") else
+    node("rain", "Rainfall (pluvial)", 0, "in", v["v_rain"] + v["v_roof"], f"{s.get('rain_mm', 0):g} mm, peak {s.get('peak_mm_h', 0):g} mm/h")
+    if v["v_river"]: node("river", "Fluvial inflow", 0, "in", v["v_river"], "the river at the area's edge" if not p.get("rivers") else
                          ", ".join(x.get("name", "river") for x in p["rivers"]))
-    if v["v_burst"]: node("burst", "Burst water main", 0, "in", v["v_burst"])
-    if v["v_est_in"]: node("tide", "Tide from the estuary", 0, "in", v["v_est_in"])
-    if v["v_init"]: node("init", "Water already there", 0, "in", v["v_init"])
+    if v["v_burst"]: node("burst", "Water main burst", 0, "in", v["v_burst"])
+    if v["v_est_in"]: node("tide", "Tidal inflow", 0, "in", v["v_est_in"])
+    if v["v_init"]: node("init", "Initial storage", 0, "in", v["v_init"])
     # where it lands
-    if v["v_roof"]: node("roofs", "Roofs", 1, "land", v["v_roof"], f"{s.get('roof_area_ha', 0):g} ha, through downpipes")
-    node("surface", "Ground surface", 1, "land", None, f"{s.get('cells', 0):,} cells")
+    if v["v_roof"]: node("roofs", "Roof runoff (to downpipes)", 1, "land", v["v_roof"], f"{s.get('roof_area_ha', 0):g} ha of roofs")
+    node("surface", "Overland flow (2D surface)", 1, "land", None, f"{s.get('cells', 0):,} cells")
     flow("rain", "roofs", v["v_roof"]); flow("rain", "surface", v["v_rain"]); flow("roofs", "surface", v["v_roof"])
     for k in ("river", "burst", "tide", "init"):
         flow(k, "surface", v.get({"river": "v_river", "burst": "v_burst", "tide": "v_est_in", "init": "v_init"}[k]))
     # what carries it: the network, culverts, storage, measures in this run
     if p.get("sewer") or v["v_sewer_in"]:
-        node("sewer", "Drainage network", 2, "net", v["v_sewer_in"], "gullies, pipes and manholes")
-        flow("surface", "sewer", v["v_sewer_in"], "taken in"); flow("sewer", "surface", v["v_sewer_spill"], "pushed back out")
+        node("sewer", "Below-ground drainage network", 2, "net", v["v_sewer_in"], "gullies, pipes and manholes")
+        flow("surface", "sewer", v["v_sewer_in"], "gully inflow"); flow("sewer", "surface", v["v_sewer_spill"], "manhole surcharge")
     ms = p.get("measures") or []
     for kind, types in KIND.items():
         here = [m for m in ms if m["type"] in types]
@@ -53,18 +54,18 @@ def build(run_dir):
             for m in here: counts[names.get(m["type"], m["type"])] = counts.get(names.get(m["type"], m["type"]), 0) + 1
             node(f"m_{kind[:4].lower()}", kind, 2, "measure", None, "; ".join(f"{n} x{c}" if c > 1 else n for n, c in counts.items()))
     # where it ends up
-    node("out", "Left the area", 3, "fate", v["v_out"], "through the culvert, outfalls and open edges")
-    node("soil", "Soaked into the ground", 3, "fate", v["v_infil"])
-    if v["v_1d_held"]: node("held", "Held in pipes and storage", 3, "fate", v["v_1d_held"], "drains, tanks, culverts at the end")
-    node("left", "Still on the surface", 3, "fate", v["v_stored"], "at the end of the run")
+    node("out", "Outflow from the model area", 3, "fate", v["v_out"], "culvert, outfalls and open boundaries")
+    node("soil", "Infiltration losses", 3, "fate", v["v_infil"])
+    if v["v_1d_held"]: node("held", "Storage in 1D elements", 3, "fate", v["v_1d_held"], "pipes, tanks and culverts at end of run")
+    node("left", "Surface storage at end of run", 3, "fate", v["v_stored"])
     net_out = v["v_sewer_out"] if any(n["id"] == "sewer" for n in N) else 0
-    flow("sewer", "out", net_out, "outfalls")
+    flow("sewer", "out", net_out, "outfall discharge")
     flow("surface", "out", v["v_out"] - net_out); flow("surface", "soil", v["v_infil"]); flow("surface", "left", v["v_stored"])
     flow("surface", "held", v["v_1d_held"])                       # all one-dimensional elements, not only the network
     for n in N:
         if n["kind"] == "measure": E.append(dict(source=n["id"], target="surface", volume=0, label="", link=True))
     total_in = sum(n["volume"] or 0 for n in N if n["kind"] == "in")
-    return dict(run=r["run"], area=r["area"], title=f"Where the water went: {r['area']}", columns=COLS, nodes=N, flows=E,
+    return dict(run=r["run"], area=r["area"], title=f"Water balance: {r['area']}", columns=COLS, nodes=N, flows=E,
                 total_in=round(total_in), balance_error_pct=s.get("mb_error_pct"), minutes=p.get("sim", 0) * 60)
 
 

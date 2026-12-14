@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Where the water went · UK Flood Sandbox</title>
+<title>Water balance · UK Flood Sandbox</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--ink:#16303a;--muted:#5b6e75;--line:#d5dde0;--bg:#f4f6f7;--in:#3d7ab8;--land:#3d7a3a;--net:#b08a1e;--measure:#7a5a9a;--fate:#5b6e75}
@@ -21,13 +21,14 @@ footer{padding:0 24px 24px;color:var(--muted);font-size:12px;max-width:980px}
 </head>
 <body>
 <header>
-  <div><h1 id="title">Where the water went</h1><div class="sub" id="desc"></div><div class="note" id="note" hidden></div></div>
+  <div><h1 id="title">Water balance</h1><div class="sub" id="desc"></div><div class="note" id="note" hidden></div></div>
   <div class="acts"><button id="svgBtn">Download picture (SVG)</button><button class="primary" id="drawioBtn">Download editable (draw.io)</button></div>
 </header>
 <div id="wrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
-<footer id="foot">Volumes are totals over the run, in cubic metres, from the model's own water balance. Arrow widths follow the volumes.
-  Measures are shown where they act: on the ground surface. The drainage network's water taken in and carried out are measured at
-  different places (gullies and outfalls), so they need not match. Results are indicative.</footer>
+<footer id="foot">Volumes are totals over the run, in cubic metres, from the model's mass balance; arrow widths are proportional to
+  volume. Columns follow the source-pathway-receptor model (receptors are reported in the results) and the water balance. Measures are
+  linked to the 2D surface, where they act. Gully inflow and outfall discharge of the drainage network are measured at different
+  points, so they need not balance. Results are indicative.</footer>
 <script>
 const qs = new URLSearchParams(location.search), run = qs.get('run');
 const C = {in: '#3d7ab8', land: '#3d7a3a', net: '#b08a1e', measure: '#7a5a9a', fate: '#5b6e75'}, F = {in: '#e8f0f9', land: '#e7f1e6', net: '#fbf3dc', measure: '#efe8f5', fate: '#eef1f2'};
@@ -67,6 +68,7 @@ fetch('/api/diagram/' + encodeURIComponent(run)).then(r => r.json()).then(d => {
       const y2 = b.y + Math.min(b.h - 12, 18 + (ob - 1) * 16), y1 = a.n.id === 'surface' && y2 > a.y && y2 < a.y + a.h ? y2 : a.y + Math.min(a.h - 12, 18 + (oa - 1) * 16);
       const mx = (x1 + x2) / 2; path = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
       lx = back ? x2 + 8 : x2 - 8; ly = y2 - 7; anchor = back ? 'start' : 'end';
+      if(!back && x2 - x1 < 150){ lx = x2 + 4; ly = b.y - 6; anchor = 'start'; }     // a short gap: label above the target
     }
     s += `<path class="flow${f.link ? ' link' : ''}" d="${path}" stroke="${col}" stroke-width="${w.toFixed(1)}"/>`;
     if(lab) s += `<text class="fl" x="${lx}" y="${ly}" text-anchor="${anchor}">${lab}</text>`;
@@ -80,8 +82,8 @@ fetch('/api/diagram/' + encodeURIComponent(run)).then(r => r.json()).then(d => {
   }
   s += '</svg>';
   document.getElementById('svg').outerHTML = s.replace('<svg ', '<svg id="svg" ');
-  document.getElementById('title').textContent = `Where the water went: ${m3(d.total_in)} in over ${Math.round(d.minutes / 60 * 10) / 10} h`
-    + (d.balance_error_pct != null ? ` (water balance error ${Math.abs(d.balance_error_pct).toFixed(2)}%)` : '');
+  document.getElementById('title').textContent = `Water balance: ${m3(d.total_in)} total inflow over ${Math.round(d.minutes / 60 * 10) / 10} h`
+    + (d.balance_error_pct != null ? ` (mass balance error ${Math.abs(d.balance_error_pct).toFixed(2)}%)` : '');
 });
 document.getElementById('drawioBtn').onclick = () => { location.href = `/api/diagram/${encodeURIComponent(run)}/drawio`; };
 document.getElementById('svgBtn').onclick = () => {
