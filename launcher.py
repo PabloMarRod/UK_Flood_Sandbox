@@ -7,7 +7,7 @@ app print goes to logs/; with --console it is shown in the terminal too.
 
   python launcher.py [--console] [--no-browser] [--no-update-check] [--python PATH] [--port N] [--splash-port N]
 """
-import hashlib, json, os, platform, re, shutil, struct, subprocess, sys, tempfile, threading, time, urllib.request
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 import webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,6 +18,7 @@ WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if WINDOWS else 0          # CREATE_NO_WINDOW: no console flashing up for child processes
 KEEP = {".venv", ".git", "runs", "logs", "settings.json", "launcher.json"}   # the user's own: never replaced
 PY_DOWNLOAD = "https://www.python.org/downloads/"
+PAGE_GONE_S = 90                  # the loading page counts as closed after this long without polling
 
 
 # ---------------------------------------------------------------------------------------------------- versions
@@ -379,6 +380,20 @@ def app_answers(port, timeout=1.0):
         return False
 
 
+def hold_app(port, tab, state="open"):
+    """Tell the running app that a page has it open (here the loading page, through the launcher), or no longer, so
+    it doesn't stop while that page is up. False if the app didn't answer (it may have just stopped)."""
+    import http.client
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        c.request("POST", "/api/presence", body=json.dumps({"tab": tab, "state": state}),
+                  headers={"Host": f"localhost:{port}", "Content-Type": "application/json"})
+        r = c.getresponse(); r.read(); c.close()
+        return True
+    except OSError:
+        return False
+
+
 def port_free(port):
     """Whether the app could listen on the port. Like the app's server, this ignores a connection the system still
     holds for a moment after the app stopped (TIME_WAIT), so the sandbox can start again straight away."""
@@ -469,9 +484,9 @@ def main():
     log(f"UK Flood Sandbox {version} launcher, Python {sys.version.split()[0]} at {sys.executable}")
     app_url = f"http://localhost:{app_port}"
 
-    if app_answers(app_port):                                   # already running: just show it
-        log("Already running"); webbrowser.open(app_url) if "--no-browser" not in sys.argv else None
-        return
+    # Still running (its tab just closed, or a run finishing)? Reuse it, and hold it open while the loading page is up.
+    tab = f"launcher-{os.getpid()}"
+    reuse = app_answers(app_port) and hold_app(app_port, tab)
     status = Status(version)
     sp = int(_arg("--splash-port", 0))
     splash = start_splash(status, sp if sp else (app_port + 1 if port_free(app_port + 1) else 0))
@@ -482,6 +497,21 @@ def main():
     if console: print(f"Loading page: {splash_url}", flush=True)
     status.d["offer_shortcut"] = sys.platform != "darwin" and not _state().get("shortcut_asked") \
         and "--no-shortcut-offer" not in sys.argv
+
+    if reuse:
+        log("Already running: reusing it")
+        status.note("UK Flood Sandbox was already running, so it opens straight away.")
+        for sid in ("update", "setup", "engine", "layers"): status.skip(sid)
+        status.ready(app_url, start_choices())
+        def keep():                                              # the app's own pages say this every 30 s too
+            while not status.entered.wait(20): hold_app(app_port, tab)
+        threading.Thread(target=keep, daemon=True).start()
+        while not status.entered.wait(timeout=2):
+            if time.time() - status.last_poll > PAGE_GONE_S:
+                log("The loading page closed before entering"); break
+        hold_app(app_port, tab, "closed")                        # the app's page takes over (or it stops)
+        time.sleep(0.5); splash.shutdown()
+        return
 
     try:
         # 1. a newer version?
@@ -514,6 +544,9 @@ def main():
 
         # 3. the app itself, in the background, logging to logs/server.log
         status.step("engine", "Loading the simulation engine and data")
+        for _ in range(20):                                      # an app that is just stopping frees it soon
+            if port_free(app_port): break
+            time.sleep(0.5)
         if not port_free(app_port):
             raise RuntimeError(f"Another program is using port {app_port}, so the sandbox cannot start.")
         slog = ROOT / "logs" / "server.log"
@@ -535,7 +568,7 @@ def main():
         log("App answering at", app_url)
         status.ready(app_url, start_choices())
         while not status.entered.wait(timeout=2):                # the person picks where to start and enters
-            if time.time() - status.last_poll > 90:              # the loading page was closed without entering
+            if time.time() - status.last_poll > PAGE_GONE_S:              # the loading page was closed without entering
                 log("The loading page closed before entering: stopping the sandbox"); child.terminate(); break
         time.sleep(0.5)
     except SystemExit:

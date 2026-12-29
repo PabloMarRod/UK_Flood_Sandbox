@@ -12,3 +12,5 @@ launcher.json
 
 # rebuilt by the app on each computer
 areas/*/cache/scene.json
+areas/*/cache/rofsw*.npy
+areas/*/cache/_dsm_index.json

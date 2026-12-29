@@ -337,8 +337,8 @@ def test_closing_the_loading_page_without_entering_stops_the_app(tmp_path, monke
     app = tmp_path / "app"
     shutil.copytree(ROOT, app, ignore=shutil.ignore_patterns(".git", ".venv", "runs", "logs", "__pycache__", "tests"))
     src = (app / "launcher.py").read_text()
-    assert src.count("> 90:") == 1
-    (app / "launcher.py").write_text(src.replace("> 90:", "> 3:"))          # a short wait for the test
+    assert src.count("PAGE_GONE_S = 90") == 1
+    (app / "launcher.py").write_text(src.replace("PAGE_GONE_S = 90", "PAGE_GONE_S = 3"))   # a short wait for the test
     port, splash_port = launcher.free_port(), launcher.free_port()
     p = subprocess.Popen([sys.executable, str(app / "launcher.py"), "--no-browser", "--no-update-check",
                           "--no-shortcut-offer", "--python", sys.executable, "--port", str(port),
@@ -380,3 +380,48 @@ def test_a_port_just_released_by_the_app_counts_as_free():
         c.close()
     finally:
         if srv.poll() is None: srv.kill()
+
+
+# ---- opened again while the app is still running (just closed, or a run finishing): the loading page still shows,
+# the running app is reused and kept alive while that page is open
+@pytest.mark.engine
+def test_reopening_while_the_app_is_still_running(tmp_path):
+    app = tmp_path / "app"
+    shutil.copytree(ROOT, app, ignore=shutil.ignore_patterns(".git", ".venv", "runs", "logs", "__pycache__", "tests"))
+    port, sp1, sp2 = launcher.free_port(), launcher.free_port(), launcher.free_port()
+    def start(sp):
+        return subprocess.Popen([sys.executable, str(app / "launcher.py"), "--no-browser", "--no-update-check",
+                                 "--no-shortcut-offer", "--python", sys.executable, "--port", str(port),
+                                 "--splash-port", str(sp), "--stop-grace", "2"], cwd=app)
+    def ready(sp, seconds=120):
+        end = time.time() + seconds; s = {}
+        while time.time() < end and s.get("phase") not in ("ready", "error"):
+            try: s = json.loads(_req(sp, "GET", "/status")[1])
+            except OSError: pass
+            time.sleep(0.3)
+        return s
+    own = {"Origin": f"http://localhost:{port}"}
+    first = start(sp1); second = None
+    try:
+        assert ready(sp1).get("phase") == "ready"
+        _req(sp1, "POST", "/choice", {"enter": "1"}); first.wait(timeout=30)
+        _req(port, "POST", "/api/presence", {"tab": "page1", "state": "open"}, own)
+        _req(port, "POST", "/api/presence", {"tab": "page1", "state": "closed"}, own)    # closed: 2 s to go
+        second = start(sp2)
+        s = ready(sp2, 30)
+        assert s.get("phase") == "ready" and "already running" in s.get("message", ""), s
+        assert s["choices"]["areas"]                                                      # the choices still show
+        time.sleep(5)                                       # well past the grace period, the page still open
+        assert launcher.app_answers(port)                   # kept alive by the loading page
+        _req(sp2, "POST", "/choice", {"enter": "1"}); second.wait(timeout=30)
+        _req(port, "POST", "/api/presence", {"tab": "page2", "state": "open"}, own)
+        _req(port, "POST", "/api/presence", {"tab": "page2", "state": "closed"}, own)
+        end = time.time() + 20
+        while time.time() < end and launcher.app_answers(port): time.sleep(0.3)
+        assert not launcher.app_answers(port)               # the launcher let go once its page was entered
+    finally:
+        for p in (first, second):
+            if p and p.poll() is None: p.kill()
+        if launcher.app_answers(port):
+            _req(port, "POST", "/api/presence", {"tab": "x", "state": "open"}, own)
+            _req(port, "POST", "/api/presence", {"tab": "x", "state": "closed"}, own)
