@@ -4,7 +4,7 @@
 """
 import net  # noqa: F401  (network setup: user agent, certificates)
 import json, re, shutil, subprocess, sys, threading, time, traceback, uuid, webbrowser
-import safeio
+import presence, safeio
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -64,6 +64,19 @@ def _bld_ring(A, k):
     from shapely import wkt
     bm = json.loads((Path(A["dir"]) / "cache" / "bld_meta.json").read_text())
     return list(wkt.loads(bm[k]["wkt"]).exterior.coords)
+
+
+PRESENCE = presence.Presence()        # the browser tabs that have the app open (see presence.py)
+
+
+def watch_presence(srv, clock=time.monotonic, interval=2.0):
+    """Stop the server once its last browser tab has gone and no job is running (with --stop-when-closed)."""
+    while True:
+        time.sleep(interval)
+        if PRESENCE.should_stop(clock(), busy=bool(api_current_kind())):
+            print("The last browser tab has closed: stopping.", flush=True)
+            srv.shutdown()
+            return True
 
 
 def api_current_kind():
@@ -413,6 +426,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, sewer.geojson(A) or {"none": True})
         if p == "/diagram.html":
             return self._send(200, (ROOT / "static" / "diagram.html").read_bytes(), "text/html; charset=utf-8")
+        if p == "/presence.js":
+            return self._send(200, (ROOT / "static" / "presence.js").read_bytes(), "application/javascript; charset=utf-8")
         if p == "/view3d.js":
             return self._send(200, (ROOT / "static" / "view3d.js").read_bytes(), "application/javascript; charset=utf-8")
         if p in ("/", "/index.html"):
@@ -567,6 +582,12 @@ class Handler(BaseHTTPRequestHandler):
         if n > MAX_JSON:
             return self._send(413, {"error": "The request is too large."})
         body = json.loads(self.rfile.read(n) or b"{}")
+        if p == "/api/presence":               # a page opening, still open (every 30 s) or closing
+            tab = str(body.get("tab", ""))[:64]
+            if tab:
+                (PRESENCE.closed if body.get("state") == "closed" else PRESENCE.seen)(tab, time.monotonic())
+            self.send_response(204); self.end_headers()
+            return
         if p in ("/api/check", "/api/run"):
             try:
                 A = areas.load(body.get("area", ""))
@@ -699,6 +720,10 @@ if __name__ == "__main__":
         import openswmm.engine  # noqa: F401
     except ImportError:
         sys.exit("openswmm is not installed. Run: python -m pip install -r requirements.txt")
+    if "--port" in sys.argv[:-1]:              # the launcher may pick the port
+        PORT = int(sys.argv[sys.argv.index("--port") + 1])
+    if "--stop-grace" in sys.argv[:-1]:        # seconds to wait after the last tab closes (tests use a short one)
+        PRESENCE.grace = float(sys.argv[sys.argv.index("--stop-grace") + 1])
     import areas, core
     gone = areas.prune()
     if gone:
@@ -709,6 +734,8 @@ if __name__ == "__main__":
     RUNS.mkdir(exist_ok=True)
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     threading.Thread(target=auto_bench, daemon=True).start()
+    if "--stop-when-closed" in sys.argv:          # started by the launcher, with no console to press Ctrl+C in
+        threading.Thread(target=watch_presence, args=(srv,), daemon=True).start()
     print(f"UK Flood Sandbox running at http://localhost:{PORT}  (Ctrl+C to stop)")
     if "--no-browser" not in sys.argv:
         threading.Timer(1.0, lambda: webbrowser.open(f"http://localhost:{PORT}")).start()

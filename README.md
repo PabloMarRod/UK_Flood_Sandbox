@@ -93,15 +93,31 @@ Requirements: Windows, macOS or Linux; Python 3.10 to 3.13 (not 3.14 yet); an in
 data downloads.
 
 1. Download or clone this repository.
-2. Run `start_windows.bat` (Windows) or `./start_mac_linux.sh` (macOS, Linux). The first start creates a Python
-   environment and installs the dependencies, which takes a few minutes.
-3. Your browser opens with a preconfigured scenario (the Jesmond Vale in Newcastle upon Tyne) that is ready to run; use
-   **New area** to draw your own.
+2. Start it:
+   - **Windows:** double-click `UK Flood Sandbox.pyw`. It opens without a console window if Python came from
+     python.org (the Microsoft Store Python may not open `.pyw` files; use `start_windows.bat` then).
+   - **macOS:** double-click `UK Flood Sandbox`. If you downloaded the zip rather than cloning, run
+     `./start_mac_linux.sh` once in Terminal first: macOS marks downloaded apps, and the script clears that mark so
+     the app opens from this folder.
+   - **Linux:** run `./start_mac_linux.sh`. The loading page then offers to add the sandbox to your applications menu.
+
+   Your browser opens at once on a loading page while the sandbox gets ready. The first start creates a Python
+   environment and installs the dependencies, which takes a few minutes. On Windows the page offers a desktop and
+   Start menu shortcut.
+3. The page then switches to the app, with a preconfigured scenario (the Jesmond Vale in Newcastle upon Tyne) that
+   is ready to run; use **New area** to draw your own.
 
 The app runs a local web server that only accepts connections from your own computer. On first start it
-measures your computer's speed in the background (about a minute) to size its run-time estimates.
+measures your computer's speed in the background (about a minute) to size its run-time estimates. It stops on its
+own once you close its last browser tab (after any simulation in progress has finished).
 
-**Updating.** After pulling a new version, run the start script again: it installs any new dependencies once.
+`start_windows.bat` and `./start_mac_linux.sh` start the same way but show the log in a console window, which helps
+when something goes wrong. Logs are always written to `logs/`.
+
+**Updating.** On each start the loading page checks GitHub for a newer release and asks whether to update. A
+clone is updated with `git pull` (not if you have local edits); a downloaded copy is replaced from the release zip,
+keeping your drawn areas, results, `settings.json` and the Python environment. New dependencies are installed
+automatically.
 
 **Using the app.**
 
