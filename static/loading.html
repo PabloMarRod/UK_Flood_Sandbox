@@ -51,6 +51,14 @@
   details { font-size: 13px; color: var(--muted); }
   pre { max-height: 30vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 12px;
     background: rgba(0, 0, 0, .3); padding: 8px; margin: 6px 0 0; }
+  .start fieldset { border: 0; margin: 0 0 14px; padding: 0; }
+  .start legend, .start .sub { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 4px; display: block; }
+  .start .sub { margin-top: 10px; }
+  .start .runs { max-height: 26vh; overflow-y: auto; margin-top: 8px; }
+  .start label { display: grid; grid-template-columns: 18px 1fr; gap: 8px; padding: 4px 0; cursor: pointer; }
+  .start input { margin: 4px 0 0; accent-color: var(--shine); }
+  .start small { display: block; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .start button.go { font-size: 15px; padding: 8px 18px; }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { li.active .mark::before { animation: none; } }
 </style>
@@ -79,6 +87,13 @@
       <button id="shortcutNo">No thanks</button>
     </div>
   </section>
+
+  <form class="ask start" id="start" hidden>
+    <fieldset id="startWith"><legend>Start with</legend><div id="areaChoices"></div>
+      <div id="runChoices" hidden><span class="sub">Or a saved run</span><div class="runs" id="runList"></div></div>
+    </fieldset>
+    <button class="go" id="enter" type="submit">Enter the sandbox</button>
+  </form>
 
   <section class="ask error" id="error" hidden>
     <h2>The sandbox could not start</h2>
@@ -253,8 +268,29 @@ function render(s) {
     $('errorText').textContent = s.error; $('logTail').textContent = s.log_tail; $('logPath').textContent = s.log_path;
     $('error').hidden = false;
   }
+  if (s.phase === 'ready' && s.app_url && lastPhase !== 'ready') showStart(s);
   lastPhase = s.phase;
-  if (s.phase === 'ready' && s.app_url) setTimeout(() => location.replace(s.app_url), $('shortcut').hidden ? 600 : 4000);
+}
+
+function choice(name, value, title, sub, checked) {
+  const l = document.createElement('label'), i = document.createElement('input'), t = document.createElement('span');
+  i.type = 'radio'; i.name = 'open'; i.value = value; i.checked = checked; t.textContent = title;
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; t.append(s); }
+  l.append(i, t); return l;
+}
+function showStart(s) {                              // ready: the person picks where to start and enters
+  const c = s.choices || {areas: [], runs: []};
+  $('areaChoices').replaceChildren(...c.areas.map((a, k) => choice('open', 'area=' + encodeURIComponent(a.id), a.label, '', k === 0)));
+  $('runList').replaceChildren(...c.runs.map(r => choice('open', 'run=' + encodeURIComponent(r.id), r.label, `${r.when} · ${r.detail}`, false)));
+  $('runChoices').hidden = !c.runs.length;
+  $('startWith').hidden = c.areas.length + c.runs.length < 2;      // nothing to choose: just the button
+  $('start').hidden = false; $('enter').focus();
+  $('start').onsubmit = async e => {
+    e.preventDefault(); $('enter').disabled = true;
+    const picked = document.querySelector('input[name="open"]:checked');
+    try { await fetch('/choice', {method: 'POST', body: JSON.stringify({enter: '1'})}); } catch (err) {}
+    location.replace(s.app_url + (picked ? '/?' + picked.value : ''));
+  };
 }
 
 let failures = 0;
@@ -262,13 +298,13 @@ async function poll() {
   try {
     const r = await fetch('/status', {cache: 'no-store'});
     const s = await r.json(); failures = 0; render(s);
-    if (s.phase === 'ready' || s.phase === 'error') return;
+    if (s.phase === 'error') return;
   } catch (e) {
     if (++failures === 3 && lastPhase !== 'error') {          // the launcher restarts itself after an update
       $('note').hidden = false; $('note').textContent = 'Restarting with the new version…';
     }
   }
-  setTimeout(poll, 400);
+  setTimeout(poll, lastPhase === 'ready' ? 5000 : 400);   // once ready, a slow poll tells the launcher the page is open
 }
 poll();
 </script>

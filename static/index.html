@@ -2146,7 +2146,18 @@ $('showResults').onclick = () => R && showResults(R);
   let list;
   try { list = await refreshAreas(); }
   catch(e){ $('runname').textContent = 'Could not reach the local server. Start it with: python server.py'; return; }
-  await openArea(list[0].id);
+  // the loading page may ask for an area (?area=id) or a saved run (?run=id) to start with
+  const want = new URLSearchParams(location.search);
+  if (want.has('area') || want.has('run')) history.replaceState(null, '', '/');     // a reload starts as usual
+  let first = list[0].id, saved = null;
+  if (list.some(a => a.id === want.get('area'))) first = want.get('area');
+  if (want.get('run')) {
+    saved = await fetch('/api/result/' + encodeURIComponent(want.get('run'))).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (saved && list.some(a => a.id === saved.area)) first = saved.area; else saved = null;
+  }
+  $('areaSel').value = first;
+  await openArea(first);
+  if (saved) { load(saved, 'Saved run: ' + describe(saved.params)); $('showResults').hidden = false; showResults(saved); }
   addEventListener('load', () => fit());
   const cur = await fetch('/api/current').then(r=>r.json()).catch(()=>({}));
   if(cur.kind){ if(cur.kind==='run' && cur.params && cur.params.area !== AREA.id){ $('areaSel').value = cur.params.area; await openArea(cur.params.area); } attach(cur); }

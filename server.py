@@ -69,12 +69,24 @@ def _bld_ring(A, k):
 PRESENCE = presence.Presence()        # the browser tabs that have the app open (see presence.py)
 
 
+def job_running():
+    """The kind of job running now, or None. Unlike api_current_kind() it changes nothing (that one stops the speed test)."""
+    with LOCK:
+        return JOB.get("kind") if busy() else None
+
+
 def watch_presence(srv, clock=time.monotonic, interval=2.0):
-    """Stop the server once its last browser tab has gone and no job is running (with --stop-when-closed)."""
+    """Stop the server once its last browser tab has gone and no run or area preparation is in progress (with
+    --stop-when-closed). The speed test is not waited for: it stops with the app and runs again on a later start."""
     while True:
         time.sleep(interval)
-        if PRESENCE.should_stop(clock(), busy=bool(api_current_kind())):
+        kind = job_running()
+        if PRESENCE.should_stop(clock(), busy=kind not in (None, "bench")):
             print("The last browser tab has closed: stopping.", flush=True)
+            if kind == "bench":
+                with LOCK:
+                    try: JOB["proc"].kill()
+                    except Exception: pass
             srv.shutdown()
             return True
 

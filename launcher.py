@@ -220,6 +220,34 @@ def _state(update=None):
     return s
 
 
+def start_choices(root=ROOT, max_runs=8):
+    """What the loading page offers to open: the areas (presets first) and the most recent finished runs whose area
+    is still there (only one drawn area is kept, so older runs may belong to one that has gone)."""
+    areas = []
+    for f in sorted(Path(root).glob("areas/*/area.json")):
+        try: a = json.loads(f.read_text())
+        except (OSError, ValueError): continue
+        preset = a.get("kind") == "preset"
+        areas.append({"id": a.get("id", f.parent.name), "preset": preset,
+                      "label": a.get("name", f.parent.name) + (", the demo area" if preset else "")})
+    areas.sort(key=lambda a: not a["preset"])
+    names = {a["id"]: a["label"].replace(", the demo area", "") for a in areas}
+    runs = []
+    for f in sorted(Path(root).glob("runs/*/result.json"), key=lambda f: f.parent.name, reverse=True):
+        try: q = json.loads((f.parent / "params.json").read_text())
+        except (OSError, ValueError): continue
+        if q.get("area") not in names: continue
+        rid = f.parent.name
+        try: when = time.strftime("%d %b %Y, %H:%M", time.strptime(rid[:15], "%Y%m%d-%H%M%S")).lstrip("0")
+        except ValueError: when = ""
+        m = len(q.get("measures") or [])
+        num = lambda v: f"{v:g}" if isinstance(v, (int, float)) else str(v)       # 35.0 -> 35
+        detail = f"{num(q.get('depth'))} mm in {num(q.get('duration'))} min" + (f", {m} measure{'s' if m != 1 else ''}" if m else "")
+        runs.append({"id": rid, "area": q["area"], "label": names[q["area"]], "when": when, "detail": detail})
+        if len(runs) >= max_runs: break
+    return {"areas": areas, "runs": runs}
+
+
 # ---------------------------------------------------------------------------------------------------- loading page
 STEPS = [("update", "Checking for updates"), ("setup", "Setting up packages"), ("engine", "Starting the engine"),
          ("layers", "Preparing map layers"), ("ready", "Opening the sandbox")]
@@ -233,7 +261,8 @@ class Status:
                   for i, t in STEPS], "detail": "", "progress": 0.0, "update": None, "message": "",
                   "offer_shortcut": False, "error": None, "log_tail": "", "log_path": "", "app_url": None,
                   "platform": "windows" if WINDOWS else ("mac" if sys.platform == "darwin" else "linux")}
-        self.choice = {}; self.ready_seen = threading.Event()
+        self.choice = {}; self.entered = threading.Event()
+        self.last_poll = time.time()
 
     def _set_states(self, sid, state):
         ids = [s["id"] for s in self.d["steps"]]; k = ids.index(sid)
@@ -264,6 +293,7 @@ class Status:
 
     def choose(self, body):
         with self.lock: self.choice.update(body)
+        if "enter" in body: self.entered.set()
         if "update" in body: self.answer.set()
         if body.get("shortcut") in ("add", "no"):
             threading.Thread(target=self._shortcut, args=(body["shortcut"],), daemon=True).start()
@@ -283,13 +313,14 @@ class Status:
         with self.lock:
             self.d.update(phase="error", error=message, log_tail=tail, log_path=str(log_path))
 
-    def ready(self, url):
+    def ready(self, url, choices=None):
         with self.lock:
-            self._set_states("ready", "done"); self.d.update(phase="ready", app_url=url, progress=1.0)
+            self._set_states("ready", "done"); self.last_poll = time.time()
+            self.d.update(phase="ready", app_url=url, progress=1.0, choices=choices or {"areas": [], "runs": []})
 
     def as_dict(self):
         with self.lock:
-            if self.d["phase"] == "ready": self.ready_seen.set()
+            self.last_poll = time.time()
             return json.loads(json.dumps(self.d))
 
 
@@ -324,7 +355,7 @@ def start_splash(status, port):
                 body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 10_000)) or b"{}")
             except ValueError:
                 return self._send(400)
-            status.choose({k: str(v) for k, v in body.items() if k in ("update", "shortcut")})
+            status.choose({k: str(v) for k, v in body.items() if k in ("update", "shortcut", "enter")})
             self._send(204)
 
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
@@ -349,8 +380,11 @@ def app_answers(port, timeout=1.0):
 
 
 def port_free(port):
+    """Whether the app could listen on the port. Like the app's server, this ignores a connection the system still
+    holds for a moment after the app stopped (TIME_WAIT), so the sandbox can start again straight away."""
     import socket
     with socket.socket() as s:
+        if not WINDOWS: s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # on Windows it would mean "steal"
         try: s.bind(("127.0.0.1", port)); return True
         except OSError: return False
 
@@ -499,9 +533,11 @@ def main():
                 seen = 1; status.step("layers", "Drawing the map layers (only on the first start)")
             time.sleep(0.4)
         log("App answering at", app_url)
-        status.ready(app_url)
-        status.ready_seen.wait(timeout=15)                       # let the page pick up the address, then leave
-        time.sleep(1.0)
+        status.ready(app_url, start_choices())
+        while not status.entered.wait(timeout=2):                # the person picks where to start and enters
+            if time.time() - status.last_poll > 90:              # the loading page was closed without entering
+                log("The loading page closed before entering: stopping the sandbox"); child.terminate(); break
+        time.sleep(0.5)
     except SystemExit:
         raise
     except Exception as e:

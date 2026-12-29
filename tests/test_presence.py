@@ -79,7 +79,7 @@ def test_the_watcher_waits_for_a_running_job(monkeypatch):
     p = Presence(grace=0, timeout=150); p.seen("a", now=0); p.closed("a", now=0)
     monkeypatch.setattr(server, "PRESENCE", p)
     calls = []
-    monkeypatch.setattr(server, "api_current_kind", lambda: "run" if len(calls) < 3 else None)
+    monkeypatch.setattr(server, "job_running", lambda: "run" if len(calls) < 3 else None)
     class Srv:
         def shutdown(self): calls.append("shutdown")
     clock = iter(range(1000))
@@ -87,3 +87,24 @@ def test_the_watcher_waits_for_a_running_job(monkeypatch):
         calls.append("tick"); return next(clock)
     assert server.watch_presence(Srv(), clock=tick, interval=0.001)
     assert calls.count("tick") >= 3 and calls[-1] == "shutdown"
+
+
+def test_the_watcher_leaves_the_speed_test_alone_while_a_tab_is_open(monkeypatch):
+    now = {"t": 0}
+    class Proc:
+        killed_at = None
+        def poll(self): return None if self.killed_at is None else 0
+        def kill(self): self.killed_at = now["t"]
+        def wait(self, timeout=None): return 0
+    proc = Proc()
+    monkeypatch.setattr(server, "JOB", {"kind": "bench", "id": "_bench", "proc": proc})
+    p = Presence(grace=0, timeout=150); p.seen("a", now=0)
+    monkeypatch.setattr(server, "PRESENCE", p)
+    class Srv:
+        def shutdown(self): pass
+    def clock():
+        now["t"] += 1
+        if now["t"] == 5: p.closed("a", now=5)                             # the tab closes at the fifth check
+        return now["t"]
+    assert server.watch_presence(Srv(), clock=clock, interval=0.001)
+    assert proc.killed_at == 5             # left to run while the tab was open; stopped with the app, not left behind

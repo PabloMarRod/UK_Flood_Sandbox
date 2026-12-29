@@ -216,6 +216,8 @@ def test_launch_open_and_close(tmp_path):
             if s.get("phase") in ("ready", "error"): break
             time.sleep(0.5)
         assert s.get("phase") == "ready", s
+        assert s["choices"]["areas"][0]["id"] == "jesmond-vale"
+        assert _req(splash_port, "POST", "/choice", {"enter": "1"})[0] == 204
         assert _req(port, "GET", "/")[0] == 200
         own = {"Origin": f"http://localhost:{port}"}
         assert _req(port, "POST", "/api/presence", {"tab": "t", "state": "open"}, own)[0] == 204
@@ -227,7 +229,7 @@ def test_launch_open_and_close(tmp_path):
         else:
             pytest.fail("the app kept running after its last tab closed")
     finally:
-        p.wait(timeout=30) if p.poll() is None else None
+        if p.poll() is None: p.wait(timeout=30)
 
 
 # ---- when no suitable Python is found, the page says what to install
@@ -285,6 +287,7 @@ def test_update_from_a_release_zip_then_start(tmp_path):
         s = wait_for(lambda s: s.get("phase") in ("ready", "error") and s.get("version") == newer, 240)
         assert s["phase"] == "ready" and s["message"] == f"Updated to version {newer}.", s
         assert launcher.read_version(app) == newer
+        _req(splash_port, "POST", "/choice", {"enter": "1"})
         own = {"Origin": f"http://localhost:{port}"}
         _req(port, "POST", "/api/presence", {"tab": "t", "state": "open"}, own)
         _req(port, "POST", "/api/presence", {"tab": "t", "state": "closed"}, own)
@@ -294,3 +297,86 @@ def test_update_from_a_release_zip_then_start(tmp_path):
     finally:
         gh.shutdown()
         if p.poll() is None: p.kill()
+
+
+# ---- what the loading page offers to start with: the areas, and recent saved runs whose area is still there
+def test_start_choices(tmp_path):
+    def write(rel, obj):
+        f = tmp_path / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(obj))
+    write("areas/jesmond-vale/area.json", {"id": "jesmond-vale", "name": "Jesmond Vale (Ouseburn)", "kind": "preset"})
+    write("areas/drawn-1/area.json", {"id": "drawn-1", "name": "My street", "kind": "drawn"})
+    for rid, area, extra in (("20261201-090000-aaaa", "jesmond-vale", {}),
+                             ("20261228-153000-bbbb", "drawn-1", {"measures": [{"name": "Tank"}, {"name": "Wall"}]}),
+                             ("20261210-120000-cccc", "gone-area", {}),          # its area was replaced since
+                             ("20261211-120000-dddd", "jesmond-vale", {})):
+        write(f"runs/{rid}/params.json", {"area": area, "depth": 40.0, "duration": 60, **extra})
+        if rid != "20261211-120000-dddd": write(f"runs/{rid}/result.json", {})       # dddd never finished
+    c = launcher.start_choices(tmp_path)
+    assert [a["id"] for a in c["areas"]] == ["jesmond-vale", "drawn-1"]          # presets first
+    assert c["areas"][0]["label"] == "Jesmond Vale (Ouseburn), the demo area" and c["areas"][1]["label"] == "My street"
+    assert [r["id"] for r in c["runs"]] == ["20261228-153000-bbbb", "20261201-090000-aaaa"]
+    r = c["runs"][0]
+    assert r["area"] == "drawn-1" and r["label"] == "My street" and r["when"] == "28 Dec 2026, 15:30"
+    assert r["detail"] == "40 mm in 60 min, 2 measures"
+
+
+def test_start_choices_with_nothing_saved(tmp_path):
+    assert launcher.start_choices(tmp_path) == {"areas": [], "runs": []}
+
+
+def test_ready_waits_for_the_choice(splash):
+    st, port = splash
+    st.ready("http://localhost:1", {"areas": [{"id": "a", "label": "A"}], "runs": []})
+    s = json.loads(_req(port, "GET", "/status")[1])
+    assert s["phase"] == "ready" and s["choices"]["areas"][0]["id"] == "a"
+    assert _req(port, "POST", "/choice", {"enter": "1"})[0] == 204 and st.entered.is_set()
+
+
+@pytest.mark.engine
+def test_closing_the_loading_page_without_entering_stops_the_app(tmp_path, monkeypatch):
+    app = tmp_path / "app"
+    shutil.copytree(ROOT, app, ignore=shutil.ignore_patterns(".git", ".venv", "runs", "logs", "__pycache__", "tests"))
+    src = (app / "launcher.py").read_text()
+    assert src.count("> 90:") == 1
+    (app / "launcher.py").write_text(src.replace("> 90:", "> 3:"))          # a short wait for the test
+    port, splash_port = launcher.free_port(), launcher.free_port()
+    p = subprocess.Popen([sys.executable, str(app / "launcher.py"), "--no-browser", "--no-update-check",
+                          "--no-shortcut-offer", "--python", sys.executable, "--port", str(port),
+                          "--splash-port", str(splash_port)], cwd=app)
+    try:
+        end = time.time() + 120; s = {}
+        while time.time() < end and s.get("phase") != "ready":
+            try: s = json.loads(_req(splash_port, "GET", "/status")[1])
+            except OSError: pass
+            time.sleep(0.5)
+        assert s.get("phase") == "ready" and launcher.app_answers(port)
+        p.wait(timeout=30)                                                     # nobody polls any more
+        end = time.time() + 15
+        while time.time() < end and launcher.app_answers(port): time.sleep(0.5)
+        assert not launcher.app_answers(port)
+    finally:
+        if p.poll() is None: p.kill()
+
+
+def test_a_port_just_released_by_the_app_counts_as_free():
+    # an app that stopped while a browser still held a connection: the system keeps that connection for a while
+    port = launcher.free_port()
+    code = ("import http.server as h, sys\n"
+            "class H(h.BaseHTTPRequestHandler):\n"
+            "    protocol_version = 'HTTP/1.1'\n"
+            "    def do_GET(self):\n"
+            "        self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()\n"
+            "    def log_message(self, *a): pass\n"
+            f"h.ThreadingHTTPServer(('127.0.0.1', {port}), H).serve_forever()\n")
+    srv = subprocess.Popen([sys.executable, "-c", code])
+    try:
+        for _ in range(50):
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5); c.request("GET", "/"); c.getresponse().read(); break
+            except OSError:
+                time.sleep(0.1)
+        srv.kill(); srv.wait()                                       # the browser's connection is still open
+        assert launcher.port_free(port)
+        c.close()
+    finally:
+        if srv.poll() is None: srv.kill()
