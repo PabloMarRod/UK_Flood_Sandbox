@@ -107,6 +107,8 @@ data downloads.
 3. The page then switches to the app, with a preconfigured scenario (the Jesmond Vale in Newcastle upon Tyne) that
    is ready to run; use **New area** to draw your own.
 
+<img src="docs/images/loading-page.png" width="70%" alt="The loading page: rain falling on terrain contour lines, water pooling in the valleys, and the start-up steps with the current one highlighted">
+
 The app runs a local web server that only accepts connections from your own computer. On first start it
 measures your computer's speed in the background (about a minute) to size its run-time estimates. It stops on its
 own once you close its last browser tab (after any simulation in progress has finished).

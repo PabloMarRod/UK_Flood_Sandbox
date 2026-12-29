@@ -9,3 +9,6 @@ runs/
 # launcher
 logs/
 launcher.json
+
+# rebuilt by the app on each computer
+areas/*/cache/scene.json

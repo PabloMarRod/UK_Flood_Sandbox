@@ -5,11 +5,15 @@ Flood scenarios for any place in England, Wales, Scotland and Northern Ireland: 
 
 ## Start
 
-1. Install Python 3.13 (3.10 to 3.12 also work). Python 3.14 is not supported yet by openswmm 6.0.0a4;
-   it can stay installed alongside.
-2. Run `start_windows.bat` (Windows) or `./start_mac_linux.sh` (macOS/Linux). The first run finds a
-   supported Python, creates a private environment in `.venv` and installs the packages. Later runs start straight away.
-3. Your browser opens http://localhost:8765. The Jesmond Vale preset and its 2012 replay load first.
+1. Install Python 3.13 (3.10 to 3.12 also work; on Windows the 64-bit x64 installer). Python 3.14 is not supported
+   yet by openswmm 6.0.0a4; it can stay installed alongside.
+2. Double-click `UK Flood Sandbox.pyw` (Windows) or `UK Flood Sandbox` (macOS), or run `./start_mac_linux.sh`
+   (Linux; on macOS once first if the folder came from a downloaded zip). `start_windows.bat` and
+   `./start_mac_linux.sh` start the same way and also show the log in a console window.
+3. The launcher (`launcher.py`) opens a loading page in your browser at once. It checks GitHub for a newer release
+   and asks whether to update; finds a supported Python and, on the first run or when `requirements.txt` has changed,
+   creates a private environment in `.venv` and installs the packages; then starts the server and switches the page
+   to http://localhost:8765. The Jesmond Vale preset and its 2012 replay load first.
 4. To model somewhere else, click **New area**, draw a rectangle or polygon, set the cell size (1 to 10 m) and click
    **Prepare area**. The terrain and map data are downloaded (internet needed) and the mesh is built, which takes
    about half a minute per km². Then click **Design a scenario**.
@@ -20,11 +24,16 @@ Vale preset is always kept. Simulation results are never deleted: each run folde
 (`model.inp`), the engine report (`model.rpt`), the parameters, the results (`result.json`) and a copy of the area
 outline and map layers (`area.json`, `static_layers.json`), so a run stays complete after its area is gone.
 
-The server only listens on your own machine (127.0.0.1). Keep its window open while you use the page.
+The server only listens on your own machine (127.0.0.1) and only answers the app's own pages. Started by the
+launcher, it stops once its last browser tab has closed (after any simulation in progress has finished); started
+with `python server.py`, it runs until you press Ctrl+C. The launcher and the server write their logs to `logs/`.
 
 ## Files
 
+- `launcher.py`: start-up without a console: loading page, update check, Python environment, starting the server.
+  `UK Flood Sandbox.pyw` (Windows) and `UK Flood Sandbox.app` (macOS) run it; it uses only Python's standard library.
 - `server.py`: local web server and job runner (one storm at a time).
+- `presence.py`: which browser tabs have the app open, so the server can stop when the last one closes.
 - `worker.py`: runs one storm in its own process and reports progress.
 - `areas.py`: area outlines, terrain and OpenStreetMap download, mesh building, map layers.
 - `estuary.py`: estuary registry, geometry, boundary data and the 1D estuary model.
@@ -32,7 +41,7 @@ The server only listens on your own machine (127.0.0.1). Keep its window open wh
 - `os_data.py`: Ordnance Survey open data readers (OS Open Rivers, OS OpenMap Local).
 - `prepare.py`: prepares a newly drawn area in its own process.
 - `core.py`: scenario checks, storm, inflow and burst series, model input, result maps and statistics.
-- `static/index.html`: the web page.
+- `static/index.html`: the web page; `static/loading.html`: the launcher's loading page.
 - `areas/<id>/`: the preset and the current drawn area, each with its definition (`area.json`), downloaded data (`data/`) and cached
   mesh, map layers and baseline (`cache/`). `areas/jesmond-vale` is the preset.
 - `data/`: EA gauge records for 28 June 2012 (used by the preset's replay and the 2012 river record).
