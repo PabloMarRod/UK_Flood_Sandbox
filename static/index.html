@@ -766,6 +766,8 @@ label.chk.big{font-size:14px;color:var(--ink)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="/view3d.js"></script>
 <script>
+// text from users, uploaded files, OpenStreetMap or the server goes through esc() before it becomes HTML
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 const fmtMin = m => { const d = Math.floor(m/1440), r = m - d*1440, s = `${Math.floor(r/60)}:${String(Math.round(r%60)).padStart(2,'0')}`;
@@ -883,7 +885,7 @@ async function loadScene(id){
 async function refreshAreas(selectId){
   const r = await fetch('/api/areas').then(r=>r.json());
   BUDGET = {k:r.k, max_cells:r.max_cells, hard_cells:r.hard_cells || 3000000, max_run_s:r.max_run_s};
-  $('areaSel').innerHTML = r.areas.map(a => `<option value="${a.id}">${a.name}${a.kind==='preset' ? ' (preset)' : ''}</option>`).join('');
+  $('areaSel').innerHTML = r.areas.map(a => `<option value="${esc(a.id)}">${esc(a.name)}${a.kind==='preset' ? ' (preset)' : ''}</option>`).join('');
   if(selectId) $('areaSel').value = selectId;
   return r.areas;
 }
@@ -901,8 +903,8 @@ async function openArea(id){
   if(S.exit) areaLayers.push(L.circleMarker(S.exit, {radius:5, color:'#fff', weight:2, fillColor:'#16303a', fillOpacity:1}).addTo(map).bindTooltip('Ouseburn culvert inlet'));
   (S.defences||[]).forEach(d => d.lines.forEach(l => areaLayers.push(L.polyline(l, {color:'#6b3fa0', weight:3, opacity:.85})
     .addTo(map).bindTooltip(`${d.kind}, crest ${d.crest} mAOD`))));
-  (S.inflows||[]).forEach(f => areaLayers.push(L.circleMarker(f.at, {radius:6, color:'#fff', weight:2, fillColor:'#185f9e', fillOpacity:1}).addTo(map).bindTooltip(`Inflow: ${f.name}`)));
-  (S.exits||[]).forEach(f => areaLayers.push(L.circleMarker(f.at, {radius:6, color:'#fff', weight:2, fillColor:'#16303a', fillOpacity:1}).addTo(map).bindTooltip(`Exit: ${f.name}`)));
+  (S.inflows||[]).forEach(f => areaLayers.push(L.circleMarker(f.at, {radius:6, color:'#fff', weight:2, fillColor:'#185f9e', fillOpacity:1}).addTo(map).bindTooltip(`Inflow: ${esc(f.name)}`)));
+  (S.exits||[]).forEach(f => areaLayers.push(L.circleMarker(f.at, {radius:6, color:'#fff', weight:2, fillColor:'#16303a', fillOpacity:1}).addTo(map).bindTooltip(`Exit: ${esc(f.name)}`)));
   const cellsTxt = `${(AREA.n_cells/1000).toFixed(0)}k cells`;
   $('areaInfo').textContent = `${AREA.area_km2} km², ${AREA.H} m cells, ${cellsTxt}` + (S.inflows && S.inflows.length ? `, ${S.inflows.length} river inflow${S.inflows.length>1?'s':''}` : '') + (S.culverts_routed ? `, ${S.culverts_routed} culvert${S.culverts_routed>1?'s':''} as pipes` : '') + (S.culverts - (S.culverts_routed || 0) > 0 ? `, ${S.culverts - (S.culverts_routed || 0)} culvert${S.culverts - (S.culverts_routed || 0) > 1 ? 's' : ''} not modelled` : '') + (S.estuary ? `, ${S.estuary.name.toLowerCase()} included` : '') + (AREA.terrain_source ? `, terrain: ${AREA.terrain_source}` : '') + (S.defences && S.defences.length ? `, ${S.defences.length} flood defence${S.defences.length>1?'s':''}` : '') + (S.tidal && S.tidal.length ? ', tidal Tyne not modelled' : '');
   $('delArea').hidden = AREA.kind === 'preset'; setKey();
@@ -1193,7 +1195,7 @@ $('drawGo').onclick = async () => {
   const r = await fetch('/api/areas', {method:'POST', body:JSON.stringify(body)});
   const j = await r.json();
   if(r.status===409){ if(AREA) openArea(AREA.id); return busyNotice(); }
-  if(!r.ok){ $('runMsg').innerHTML = `<div class="msg err">${j.error}</div>`; $('cancelRun').textContent='Close'; if(AREA) openArea(AREA.id); return; }
+  if(!r.ok){ $('runMsg').innerHTML = `<div class="msg err">${esc(j.error)}</div>`; $('cancelRun').textContent='Close'; if(AREA) openArea(AREA.id); return; }
   jobKind = 'area'; jobId = j.id; misses = 0; pollArea();
 };
 const STEP_PCT = {'Downloading terrain':30, 'Downloading buildings and land cover':55, 'Building the mesh':75, 'Preparing map layers':92};
@@ -1208,7 +1210,7 @@ async function pollArea(){
   }
   if(s.state==='error'){
     if(s.error==='Cancelled'){ $('dlgRun').close(); if(AREA) openArea(AREA.id); return; }
-    $('runMsg').innerHTML = `<div class="msg err">Could not prepare the area: ${s.error}. The previous area is unchanged.</div>`; $('cancelRun').textContent='Close';
+    $('runMsg').innerHTML = `<div class="msg err">Could not prepare the area: ${esc(s.error)}. The previous area is unchanged.</div>`; $('cancelRun').textContent='Close';
     if(AREA) openArea(AREA.id); return;
   }
   pollT = setTimeout(pollArea, 800);
@@ -1241,8 +1243,8 @@ function buildRivers(){
   $('riverList').innerHTML = list.map(f => {
     const river = f.kind === 'river';
     return `<div class="rivrow" data-id="${f.id}">
-      <div class="rivname">${f.name}<span>${f.kind}, enters at the marked point</span></div>
-      <select class="num" name="rm_${f.id}" aria-label="${f.name} inflow" style="width:auto">
+      <div class="rivname">${esc(f.name)}<span>${f.kind}, enters at the marked point</span></div>
+      <select class="num" name="rm_${f.id}" aria-label="${esc(f.name)} inflow" style="width:auto">
         <option value="none"${river?'':' selected'}>Off</option><option value="base"${river?' selected':''}>Steady</option><option value="wave">Flood wave</option></select>
       <div class="flows">
         <label data-f="base">Base <input class="num" type="number" name="rb_${f.id}" min="0" max="3000" step="0.1" value="${river?0.5:0.05}"> m³/s</label>
@@ -1298,7 +1300,7 @@ async function check(){
   const p = params();
   const r = await fetch('/api/check',{method:'POST',body:JSON.stringify(p)}).then(r=>r.json()).catch(()=>({ok:false,error:'Server not reachable. Is server.py running?'}));
   lastOK = r.ok; $('runStorm').disabled = !r.ok;
-  $('formMsg').innerHTML = !r.ok ? `<div class="msg err">${r.error}</div>` : r.warnings.map(w=>`<div class="msg warn">${w}</div>`).join('');
+  $('formMsg').innerHTML = !r.ok ? `<div class="msg err">${esc(r.error)}</div>` : r.warnings.map(w=>`<div class="msg warn">${esc(w)}</div>`).join('');
   const svg = $('hyeto'), W = svg.clientWidth || 500, H = 70; svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.innerHTML='';
   if(!r.ok){ $('pvstats').innerHTML=''; return; }
   const f = r.forcing, q = r.params;
@@ -1486,7 +1488,7 @@ async function start(p){
   const r = await fetch('/api/run',{method:'POST',body:JSON.stringify(p)});
   const j = await r.json();
   if(r.status===409){ return busyNotice(); }
-  if(!r.ok){ $('runMsg').innerHTML = `<div class="msg err">${j.error}</div>`; $('cancelRun').textContent='Close'; return; }
+  if(!r.ok){ $('runMsg').innerHTML = `<div class="msg err">${esc(j.error)}</div>`; $('cancelRun').textContent='Close'; return; }
   jobKind = 'run'; jobId = j.id; misses = 0; poll(p);
 }
 let misses = 0;
@@ -1511,7 +1513,7 @@ async function poll(p){
   }
   if(s.state==='error'){
     if(s.error==='Cancelled'){ $('dlgRun').close(); return; }
-    $('runMsg').innerHTML = `<div class="msg err">The run failed: ${s.error}</div>`; $('cancelRun').textContent='Close'; return;
+    $('runMsg').innerHTML = `<div class="msg err">The run failed: ${esc(s.error)}</div>`; $('cancelRun').textContent='Close'; return;
   }
   pollT = setTimeout(()=>poll(p), 700);
 }
@@ -1739,9 +1741,9 @@ $('defStrip').onclick = e => {
   else if(b.dataset.add){ if(draft && draft.type === b.dataset.add) cancelDef(); else startDef(b.dataset.add); }
 };
 function renderDefs(){
-  $('defList').innerHTML = MEAS.map((m, k) => `<li><span><span class="swatch" style="background:${MSW[m.type]}"></span>${m.name}<br><span class="unit">${sizeText(m)}</span>
+  $('defList').innerHTML = MEAS.map((m, k) => `<li><span><span class="swatch" style="background:${MSW[m.type]}"></span>${esc(m.name)}<br><span class="unit">${esc(sizeText(m))}</span>
     <br><label class="unit">Cost <input class="num" type="number" min="0" step="1000" data-cost="${k}" value="${m.cost ?? ''}" placeholder="optional" style="width:110px;padding:3px 6px"></label></span>
-    <button type="button" class="linkbtn" data-del="${k}" aria-label="Remove ${m.name}">Remove</button></li>`).join('') ||
+    <button type="button" class="linkbtn" data-del="${k}" aria-label="Remove ${esc(m.name)}">Remove</button></li>`).join('') ||
     '<li class="unit">None yet.</li>';
   $('defList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { MEAS.splice(+b.dataset.del, 1); saveDefs(); });
   $('defList').querySelectorAll('[data-cost]').forEach(i => i.onchange = () => { MEAS[+i.dataset.cost].cost = i.value === '' ? null : +i.value; saveDefs(); });
@@ -1765,7 +1767,7 @@ function openBuildingPFR(bid){
   if(!IFCB.length){ $('defParams').innerHTML = ''; $('defHint').textContent = 'Add a building from an IFC model or a scan first (Area data, Added buildings).'; return; }
   const b = IFCB.find(x => x.id === bid) || IFCB[0], sv = b.survey || {};
   const m = MEAS.find(x => x.type === 'pfrbld' && x.bid === b.id) || {doors: 'asbuilt', guard: 0.6, window_guard: 0, pump_lps: 0};
-  const sel = (k, opts, v) => `<select data-b="${k}">${opts.map(([o, t]) => `<option value="${o}"${o === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  const sel = (k, opts, v) => `<select data-b="${k}">${opts.map(([o, t]) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   const num = (k, v, mn, mx, st) => `<input class="num" type="number" data-b="${k}" value="${v}" min="${mn}" max="${mx}" step="${st}">`;
   const chk = (k, v) => `<input type="checkbox" data-b="${k}"${v ? ' checked' : ''}>`;
   $('defParams').innerHTML = `<label>Building${sel('bid', IFCB.map(x => [x.id, x.name]), b.id)}</label>
@@ -2033,7 +2035,7 @@ async function makeVideo(){
     $('runMsg').innerHTML = `<div class="msg warn" style="background:#e9f2ec;color:#1f5130">Saved as <b>${fin.path}</b> (${(fin.size/1e6).toFixed(1)} MB). The download should start now.</div>`;
     const a = document.createElement('a'); a.href = fin.file; a.download = `${rid}-${name}`; document.body.appendChild(a); a.click(); a.remove();
   } catch(e){
-    $('runMsg').innerHTML = `<div class="msg err">The video could not be made: ${e.message}</div>`;
+    $('runMsg').innerHTML = `<div class="msg err">The video could not be made: ${esc(e.message)}</div>`;
   }
   show(keep);
 }
@@ -2104,8 +2106,8 @@ function showResults(res){
     .concat(s.n_surcharged != null ? [['Manholes full to ground level / spilling', `${s.n_surcharged} / ${s.n_spilling}`, b && b.n_surcharged != null ? `${b.n_surcharged} / ${b.n_spilling}` : '']] : [])
     .concat([['Your defences in this run', String(s.measures || 0), b ? String(b.measures || 0) : '']]));
   const det = [];
-  if(s.sites_list && s.sites_list.length) det.push('<b>Key sites affected:</b> ' + s.sites_list.map(x => `${x.name} (${x.kind.toLowerCase()}, ${x.depth} m)`).join('; ') + '.');
-  if(s.roads_worst && s.roads_worst.length) det.push('<b>Most affected roads:</b> ' + s.roads_worst.slice(0, 6).map(x => `${x.name} (${x.m} m, up to ${x.depth} m deep)`).join('; ') + '.');
+  if(s.sites_list && s.sites_list.length) det.push('<b>Key sites affected:</b> ' + s.sites_list.map(x => `${esc(x.name)} (${x.kind.toLowerCase()}, ${x.depth} m)`).join('; ') + '.');
+  if(s.roads_worst && s.roads_worst.length) det.push('<b>Most affected roads:</b> ' + s.roads_worst.slice(0, 6).map(x => `${esc(x.name)} (${x.m} m, up to ${x.depth} m deep)`).join('; ') + '.');
   $('resDetails').innerHTML = det.join('<br>');
   $('resHead').innerHTML = `<tr><th></th><th>This run</th>${b ? `<th>${CMPLABEL}</th>` : ''}</tr>`;
   document.querySelectorAll('#dlgRes .rhead').forEach(t => t.innerHTML = $('resHead').innerHTML);
@@ -2181,14 +2183,14 @@ function drawSewer(){
   sewerLayer = L.layerGroup(SEWER.features.map(f => f.geometry.type === 'LineString'
     ? (f.properties.kind === 'conduit'
       ? L.polyline(f.geometry.coordinates.map(ll), {color:'#7b4a1e', weight:1.5 + 4 * Math.min(f.properties.size || .3, 1.2), opacity:.85,
-          dashArray: f.properties.filled ? '4 4' : null}).bindTooltip(`Pipe ${f.properties.id}, ${Math.round((f.properties.size||0) * 1000)} mm${f.properties.filled ? ' (size estimated)' : ''}`)
+          dashArray: f.properties.filled ? '4 4' : null}).bindTooltip(`Pipe ${esc(f.properties.id)}, ${Math.round((f.properties.size||0) * 1000)} mm${f.properties.filled ? ' (size estimated)' : ''}`)
       : L.polyline(f.geometry.coordinates.map(ll), {color:'#7a2e8a', weight:4, opacity:.9, dashArray:'2 4'})
-          .bindTooltip(`${{weir:'Weir', orifice:'Orifice', outlet:'Outlet', pump:'Pump'}[f.properties.kind] || 'Link'} ${f.properties.id}`))
+          .bindTooltip(`${{weir:'Weir', orifice:'Orifice', outlet:'Outlet', pump:'Pump'}[f.properties.kind] || 'Link'} ${esc(f.properties.id)}`))
     : L.circleMarker(ll(f.geometry.coordinates), f.properties.kind === 'outfall'
         ? {radius:5, color:'#fff', weight:1.5, fillColor:'#7b4a1e', fillOpacity:1}
         : f.properties.kind === 'storage' ? {radius:6, color:'#7a2e8a', weight:1.5, fillColor:'#fff', fillOpacity:1}
         : {radius:2.6, color:'#7b4a1e', weight:1.2, fillColor:'#fff', fillOpacity:1})
-        .bindTooltip(`${{outfall:'Outfall', storage:'Storage'}[f.properties.kind] || 'Manhole'} ${f.properties.id}${f.properties.cover ? `, ${f.properties.cover} cover` : ''}${f.properties.chamber ? `, chamber ${(+f.properties.chamber).toFixed(2)} m²` : ''}${f.properties.filled ? ' (level estimated)' : ''}`))).addTo(map);
+        .bindTooltip(`${{outfall:'Outfall', storage:'Storage'}[f.properties.kind] || 'Manhole'} ${esc(f.properties.id)}${f.properties.cover ? `, ${esc(f.properties.cover)} cover` : ''}${f.properties.chamber ? `, chamber ${(+f.properties.chamber).toFixed(2)} m²` : ''}${f.properties.filled ? ' (level estimated)' : ''}`))).addTo(map);
 }
 function sewerUi(){
   const s = SEWER && SEWER.summary;
@@ -2210,7 +2212,6 @@ $('sewRemove').onclick = async () => {
   await fetch(`/api/sewer/${AREA.id}/remove`, {method:'POST', body:'{}'});
   $('dlgSewer').close(); loadSewer(AREA.id);
 };
-const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function swMsg(t, cls){ $('sewMsg').innerHTML = t ? `<div class="msg ${cls||''}">${t}</div>` : ''; }
 $('sewFile').onchange = async () => {
   const f = $('sewFile').files[0]; if(!f) return;
@@ -2605,7 +2606,7 @@ function renderCulverts(list, mapped){
   $('culvList').innerHTML = '';
   for(const c of list){
     const row = document.createElement('div'); row.className = 'culv';
-    row.innerHTML = `<div><b>${c.name}</b> · ${c.length} m long${c.found_in && c.found_in !== 'OpenStreetMap' ? ` · from ${c.found_in}` : ''}<br>${culvSize(c)} <span class="src ${c.source === 'estimated' ? 'est' : ''}">(${c.source})</span></div>
+    row.innerHTML = `<div><b>${esc(c.name)}</b> · ${c.length} m long${c.found_in && c.found_in !== 'OpenStreetMap' ? ` · from ${esc(c.found_in)}` : ''}<br>${culvSize(c)} <span class="src ${c.source === 'estimated' ? 'est' : ''}">(${esc(c.source)})</span></div>
       <div><button type="button" class="linkbtn" data-act="show">Show</button> · <button type="button" class="linkbtn" data-act="edit">Edit size</button>${c.source === 'your entry' ? ' · <button type="button" class="linkbtn" data-act="reset">Use estimate</button>' : ''}</div>`;
     row.querySelector('[data-act=edit]').onclick = () => {
       if(row.querySelector('form')) return;
@@ -2624,7 +2625,7 @@ function renderCulverts(list, mapped){
       map.flyTo(c.at, 18, {duration: 1});
       if(window.culvMark) map.removeLayer(culvMark);
       window.culvMark = L.circleMarker(c.at, {radius: 12, color: '#B07A2A', weight: 3, fill: false}).addTo(map)
-        .bindTooltip(`${c.name}: ${culvSize(c)} (${c.source})`, {permanent: true, direction: 'top'});
+        .bindTooltip(`${esc(c.name)}: ${culvSize(c)} (${esc(c.source)})`, {permanent: true, direction: 'top'});
     };
     $('culvList').appendChild(row);
   }

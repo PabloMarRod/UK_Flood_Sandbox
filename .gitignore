@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# local settings and user data
+settings.json
+runs/
+.pytest_cache/

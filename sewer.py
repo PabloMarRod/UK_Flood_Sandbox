@@ -30,6 +30,7 @@ IGNORED_INP = ("SUBCATCHMENTS", "SUBAREAS", "INFILTRATION", "DWF", "INFLOWS", "R
 DEFAULT_N = 0.013          # Manning's n for concrete or clay pipes in fair condition
 DEFAULT_DEPTH = 1.5        # m, manhole depth assumed when no level at all is known
 MAX_UPLOAD = 300_000_000  # bytes
+MAX_UNZIPPED = 3_000_000_000  # bytes once a zip is unpacked
 SNAP_TOL = 1.0             # m, pipe end to manhole
 SNAP_FAR = 5.0             # m, offered as a fix
 MAX_MISSING_SIZE = 0.25    # share of pipes without a size above which the data is too poor to infill
@@ -123,6 +124,8 @@ def unpack(path, work):
         for m in z.infolist():                                  # no absolute paths or .. in members
             if m.filename.startswith("/") or ".." in Path(m.filename).parts:
                 raise ValueError("the zip contains unsafe paths")
+        if sum(m.file_size for m in z.infolist()) > MAX_UNZIPPED:
+            raise ValueError(f"the zip unpacks to more than {MAX_UNZIPPED // 1_000_000_000} GB")
         z.extractall(work)
     gdbs = [p for p in work.rglob("*.gdb") if p.is_dir()]
     if gdbs:

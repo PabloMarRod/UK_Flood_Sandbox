@@ -3,7 +3,7 @@
     python server.py            then open http://localhost:8765
 """
 import net  # noqa: F401  (network setup: user agent, certificates)
-import json, shutil, subprocess, sys, threading, time, traceback, uuid, webbrowser
+import json, re, shutil, subprocess, sys, threading, time, traceback, uuid, webbrowser
 import safeio
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -11,6 +11,13 @@ from pathlib import Path
 PORT = 8765
 ROOT = Path(__file__).parent
 RUNS = ROOT / "runs"
+MAX_JSON = 50_000_000          # bytes in a JSON request (video frames are the largest, a few hundred kB each)
+_RID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def rid_ok(rid):
+    """A run id names one folder in runs/: letters, digits, - and _ only, so a request can't reach outside it."""
+    return bool(_RID.fullmatch(rid or ""))
 JOB = {"kind": None, "id": None, "proc": None}   # one heavy job at a time: a run or an area preparation
 LOCK = threading.Lock()
 
@@ -130,7 +137,22 @@ class Handler(BaseHTTPRequestHandler):
                     JOB.update(kind=None, id=None, proc=None)
         return st
 
+    def _from_this_app(self):
+        """Only this app's own pages may use the server. A request naming another host (a DNS rebinding attack) or
+        sent from another site's page (its Origin header) is refused, so a website open in the same browser can't
+        start runs, upload files, delete areas or read results. Tools without an Origin header (curl, tests) pass."""
+        port = self.server.server_address[1]
+        hosts = {f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"}
+        if (self.headers.get("Host") or "").lower() not in hosts:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin.lower() in {f"http://{h}" for h in hosts}
+
+    def _refuse(self):
+        self._send(403, {"error": "Requests are only accepted from this app's own page."})
+
     def do_GET(self):
+        if not self._from_this_app(): return self._refuse()
         try:
             self._get()
         except Exception as e:
@@ -139,6 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception: pass
 
     def do_POST(self):
+        if not self._from_this_app(): return self._refuse()
         try:
             self._post()
         except Exception as e:
@@ -172,6 +195,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send(400, {"error": f"Couldn't read the file: {e}"})
         body = json.loads(self.rfile.read(n) or b"{}")
+        if act in ("save", "remove") and (k_ := api_current_kind()):
+            return self._send(409, {"error": busy_message(k_)})
         if act == "save":
             f = next((x for x in sorted(up.iterdir()) if x.is_file() and x.name != "name.txt"), None) if up.exists() else None
             if f is None:
@@ -398,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/diagram/"):             # the water system diagram of a run: JSON, or /drawio to download
             import diagram
             parts = p.split("/"); rid = parts[3] if len(parts) > 3 else ""; run = RUNS / rid
-            if not rid or "/" in rid or ".." in rid or not (run / "result.json").exists():
+            if not rid_ok(rid) or not (run / "result.json").exists():
                 return self._send(404, {"error": "run not found"})
             try:
                 d = diagram.build(run)
@@ -481,7 +506,7 @@ class Handler(BaseHTTPRequestHandler):
             from urllib.parse import urlparse, parse_qs
             qs = parse_qs(urlparse(self.path).query); rid = p.rsplit("/", 1)[1]
             f = RUNS / rid / "result.json"
-            if not f.exists(): return self._send(404, {"error": "run not found"})
+            if not rid_ok(rid) or not f.exists(): return self._send(404, {"error": "run not found"})
             res = json.loads(f.read_text()); A = areas.load(res["area"])
             try:
                 return self._send(200, rofsw.compare(A, res, qs.get("layer", ["rofsw"])[0], int(qs.get("band", ["1"])[0])))
@@ -511,16 +536,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, self._status(areas.AREAS / aid / "status.json", "area", aid))
         if p.startswith("/api/job/"):
             rid = p.rsplit("/", 1)[1]
+            if not rid_ok(rid): return self._send(400, {"error": "bad run id"})
             return self._send(200, self._status(RUNS / rid / "status.json", "run", rid))
         if p.startswith("/api/result/"):
             rid = p.rsplit("/", 1)[1]; f = RUNS / rid / "result.json"
-            if not f.exists(): return self._send(404, {"error": "not ready"})
+            if not rid_ok(rid) or not f.exists(): return self._send(404, {"error": "not ready"})
             res = json.loads(f.read_text()); res.setdefault("run", rid)
             return self._send(200, res)
         if p.startswith("/api/video/") and p.endswith("/file"):
             rid = p.split("/")[3]; name = self.path.split("name=")[-1] if "name=" in self.path else "simulation.mp4"
             f = RUNS / rid / Path(name).name
-            if not f.exists(): return self._send(404, {"error": "no video"})
+            if not rid_ok(rid) or not f.exists(): return self._send(404, {"error": "no video"})
             data = f.read_bytes()
             ctype = {".mp4": "video/mp4", ".pdf": "application/pdf", ".zip": "application/zip"}.get(f.suffix, "application/octet-stream")
             self.send_response(200)
@@ -537,7 +563,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._local_post(p)
         if p.startswith("/api/ifc/"):
             return self._ifc_post(p)
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        n = int(self.headers.get("Content-Length", 0))
+        if n > MAX_JSON:
+            return self._send(413, {"error": "The request is too large."})
+        body = json.loads(self.rfile.read(n) or b"{}")
         if p in ("/api/check", "/api/run"):
             try:
                 A = areas.load(body.get("area", ""))
@@ -604,7 +633,7 @@ class Handler(BaseHTTPRequestHandler):
             import export, export3d
             parts = p.split("/"); rid, kind = parts[3], parts[4]
             run = RUNS / rid
-            if "/" in rid or ".." in rid or not (run / "result.json").exists():
+            if not rid_ok(rid) or not (run / "result.json").exists():
                 return self._send(404, {"error": "run not found (results from before this version cannot be exported; rerun it)"})
             try:
                 if kind == "gis": out = export.gis(run, body.get("epsg", 27700))
@@ -619,11 +648,14 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/video/"):
             # /api/video/<run>/frame   {k, data: "data:image/jpeg;base64,..."}   or   /api/video/<run>/finish {fps, name}
             parts = p.split("/"); rid, act = parts[3], parts[4]
-            if "/" in rid or ".." in rid: return self._send(400, {"error": "bad run id"})
+            if not rid_ok(rid) or not (RUNS / rid / "result.json").exists():   # frames only for a finished run
+                return self._send(400, {"error": "bad run id"})
             d = RUNS / rid / "video_frames"; d.mkdir(parents=True, exist_ok=True)
             if act == "frame":
                 import base64
-                (d / f"f{int(body['k']):04d}.jpg").write_bytes(base64.b64decode(body["data"].split(",", 1)[1]))
+                k = int(body["k"])
+                if not 0 <= k <= 9999: return self._send(400, {"error": "bad frame number"})
+                (d / f"f{k:04d}.jpg").write_bytes(base64.b64decode(body["data"].split(",", 1)[1]))
                 return self._send(200, {"ok": True})
             if act == "finish":
                 import imageio_ffmpeg, shutil
@@ -648,6 +680,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def do_DELETE(self):
+        if not self._from_this_app(): return self._refuse()
         p = self.path.split("?")[0]
         if p.startswith("/api/area/"):
             try:

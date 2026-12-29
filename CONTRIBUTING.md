@@ -17,6 +17,9 @@ pull request that explains the change and how you tested it.
 ## Development
 - Python 3.10 to 3.13. Create an environment and `pip install -r requirements.txt pytest`.
 - Run the tests with `pytest` (the engine test runs a short storm, about half a minute).
+- GitHub Actions runs the standard tests on Python 3.10 to 3.13 for every push and pull request, and every test,
+  engine included, on the versions in `requirements-lock.txt`. To reproduce published results, install from that
+  file (Python 3.12 or later); when you update it, run the whole suite first.
 - Keep the water balance exact: every new process must appear in the mass balance.
 - Label assumptions in the app and in docs/technical-notes.md; prefer warnings to silent limits.
 - Data sources: record their licence and attribution in NOTICE.

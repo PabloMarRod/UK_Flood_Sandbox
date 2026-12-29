@@ -6,7 +6,7 @@ An area lives in areas/<id>/ with:
   data/osm.json        OpenStreetMap buildings, roads, land cover, waterways
   cache/               mesh_block.txt, mesh.npz, mesh_meta.json, static_layers.json
 """
-import io, json, math, re, shutil, time
+import io, json, math, re, shutil, time, traceback
 from pathlib import Path
 import numpy as np
 
@@ -491,13 +491,16 @@ def build_mesh(A):
 
     # tidal Tyne: cells inside the river's water outline get an assumed bed and tidal boundaries
     tyne_poly, est_id = None, None
+    mesh_warn = []                      # problems met while building the mesh, shown with the run's other warnings
     if F.get("auto_outflow"):
         try:
             import estuary
             hit = estuary.find_for(Polygon(A["poly_bng"]))
             if hit: est_id, tyne_poly = hit
-        except Exception:
-            tyne_poly = None
+        except Exception as e:
+            traceback.print_exc(); tyne_poly = None
+            mesh_warn.append(f"The tidal river check failed ({e}), so this area has no tidal boundary: "
+                             "results near a tidal river may be wrong.")
     is_tyne = (ras([tyne_poly]) & inside) if tyne_poly is not None else np.zeros((NY, NX), bool)
     is_bld[is_tyne] = False
     n[is_tyne] = 0.03; tag[is_tyne] = "tidal"
@@ -543,18 +546,19 @@ def build_mesh(A):
     cell_ok = vok[:-1, :-1] & vok[:-1, 1:] & vok[1:, :-1] & vok[1:, 1:]
     keep = inside & ~is_bld & cell_ok
 
-    vid = -np.ones((NY + 1, NX + 1), int); V, T, TN, TT, TSQ = [], [], [], [], []
-    def v(j, i):
-        if vid[j, i] < 0:
-            vid[j, i] = len(V); V.append((X0 + i * H, Y1 - j * H, vz[j, i]))
-        return vid[j, i]
-    for j in range(NY):
-        for i in range(NX):
-            if not keep[j, i]: continue
-            nw, ne, se, sw = v(j, i), v(j, i + 1), v(j + 1, i + 1), v(j + 1, i)
-            for tri in ((sw, se, ne), (sw, ne, nw)):
-                T.append(tri); TN.append(n[j, i]); TT.append(tag[j, i]); TSQ.append((j, i))
-    TSQ = np.array(TSQ, int).reshape(-1, 2)
+    # two triangles per kept square, (sw, se, ne) and (sw, ne, nw), squares row by row; vertices are numbered in the
+    # order they are first used (vectorised; the same numbering as a cell-by-cell loop)
+    jj, ii = np.nonzero(keep); W = NX + 1
+    corners = np.stack([jj * W + ii, jj * W + ii + 1, (jj + 1) * W + ii + 1, (jj + 1) * W + ii], 1)   # nw ne se sw
+    used, first_use = np.unique(corners.ravel(), return_index=True)
+    order = used[np.argsort(first_use)]
+    vid = np.full((NY + 1) * W, -1); vid[order] = np.arange(len(order))
+    vj, vi = np.divmod(order, W)
+    V = list(zip((X0 + vi * H).tolist(), (Y1 - vj * H).tolist(), vz[vj, vi].tolist()))
+    nw, ne, se, sw = (vid[corners[:, c]] for c in range(4))
+    T = [tuple(t) for t in np.stack([sw, se, ne, sw, ne, nw], 1).reshape(-1, 3).tolist()]
+    TN = np.repeat(n[jj, ii], 2).tolist(); TT = np.repeat(tag[jj, ii], 2).tolist()
+    TSQ = np.repeat(np.stack([jj, ii], 1), 2, axis=0).astype(int).reshape(-1, 2)
     if len(T) == 0:
         raise ValueError("no usable ground in this area (missing terrain data?)")
     cap = ceiling_cells()                  # MAX_CELLS only triggers warnings; memory is the real limit
@@ -567,7 +571,7 @@ def build_mesh(A):
     inside_poly = Polygon(A["poly_bng"])
     culvert_list = [c for c in culvert_list if inside_poly.contains(Point(c["pts"][0])) and inside_poly.contains(Point(c["pts"][-1]))]
     meta = dict(n_cells=len(T), area_m2=len(T) * H * H / 2, culverts=culverts, culvert_list=culvert_list, rivers=len(river), bc=[], outflow=[],
-                defences=n_def, terrain_filled_pct=round(100 * filled_frac, 1))
+                defences=n_def, terrain_filled_pct=round(100 * filled_frac, 1), warnings=mesh_warn)
     lines_extra = []
     if F.get("river_inflow"):   # preset: gauged inflow where the river crosses the north edge, culvert on the south edge
         north = LineString([(X0, Y1 - .01), (X0 + NX * H, Y1 - .01)])
@@ -730,8 +734,10 @@ def build_mesh(A):
         tags_list = bld_tags if len(bld_tags) == len(bld) else [{}] * len(bld)
         (d / "cache" / "bld_meta.json").write_text(json.dumps([dict(area=round(g_.area, 1), type=_btype(t_), name=t_.get("name"),
                                                                      wkt=g_.simplify(0.2).wkt, **({"ifc": t_["ifc"]} if t_.get("ifc") else {})) for g_, t_ in zip(bld, tags_list)]))
-    except Exception:
-        pass
+    except Exception as e:
+        traceback.print_exc()
+        mesh_warn.append(f"Building details could not be prepared ({e}), so the buildings affected and the damage "
+                         "estimate will be missing from the results.")
     meta["roof_area_m2"] = round(sum(r_["area"] for r_ in roofs), 1)
     meta["roof_cells_missing_drain"] = int((is_bld & inside).sum() - meta["roof_area_m2"] / (H * H))
 
@@ -800,7 +806,7 @@ def estuary_npz(A):
 def _png(rgba):
     import base64
     from PIL import Image
-    b = io.BytesIO(); Image.fromarray(rgba, "RGBA").save(b, "PNG", optimize=True)
+    b = io.BytesIO(); Image.fromarray(rgba, "RGBA").save(b, "PNG", compress_level=6)
     return "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()
 
 

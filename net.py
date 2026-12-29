@@ -6,7 +6,7 @@
 """
 import requests
 
-USER_AGENT = "UKFloodSandbox/1.0 (local flood modelling app; https://github.com/)"
+USER_AGENT = "UKFloodSandbox/1.0 (local flood modelling app; https://github.com/PabloMarRod/UK_Flood_Sandbox)"   # who to contact
 
 try:
     import truststore

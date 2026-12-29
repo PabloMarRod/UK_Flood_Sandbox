@@ -200,7 +200,7 @@ def validate(A, p):
     q["duration"] = int(round(q["duration"] / STEP_MIN) * STEP_MIN)
     if q["depth"] > 0 and q["sim"] * 60 < q["duration"]:
         raise ValueError("Simulation must be at least as long as the storm")
-    warn = []
+    warn = list(areas.mesh_meta(A).get("warnings", []))      # problems met while the mesh was built
     if q["burst"]:
         if q["burst_lat"] is None or q["burst_lng"] is None:
             raise ValueError("Pick the burst location on the map")
@@ -1107,10 +1107,11 @@ def postprocess(A, h5path, q, forcing, runtime_s):
     H, X0, Y1, NX, NY = A["H"], A["X0"], A["Y1"], A["NX"], A["NY"]
     m = np.load(Path(A["dir"]) / "cache" / "mesh.npz"); tsq, is_chan = m["tsq"], m["is_chan"]
     meta = areas.mesh_meta(A); F = A["features"]
+    flat = tsq[:, 0] * NX + tsq[:, 1]                       # grid square of each triangle
+    cnt = np.bincount(flat, minlength=NY * NX).reshape(NY, NX).astype(float); has = cnt > 0
     def grid(vals):
-        g, c = np.zeros((NY, NX)), np.zeros((NY, NX))
-        np.add.at(g, (tsq[:, 0], tsq[:, 1]), vals); np.add.at(c, (tsq[:, 0], tsq[:, 1]), 1)
-        out = np.full((NY, NX), np.nan); k = c > 0; out[k] = g[k] / c[k]; return out
+        g = np.bincount(flat, weights=np.asarray(vals, float).ravel(), minlength=NY * NX).reshape(NY, NX)
+        out = np.full((NY, NX), np.nan); out[has] = g[has] / cnt[has]; return out
     f = h5py.File(h5path, "r")
     t = f["time"][:]; minutes = np.round((t - t[0]) * 1440 + forcing["report_step"]).astype(int)
     depth = f["Mesh2_face_depth"]; flux = f["Mesh2_edge_flux"]
