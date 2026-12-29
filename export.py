@@ -241,7 +241,7 @@ def report(run, description="", snapshot=None, ref=None, factor=1.0):
     out = run / "report.pdf"
     c = canvas.Canvas(str(out), pagesize=A4); W, Hh = A4
     ink, muted = colors.HexColor("#16303a"), colors.HexColor("#5d7179")
-    c.setFillColor(ink); c.setFont("Helvetica-Bold", 16); c.drawString(15 * mm, Hh - 18 * mm, f"Flood scenario: {A['name']}")
+    c.setFillColor(ink); c.setFont("Helvetica-Bold", 16); c.drawString(15 * mm, Hh - 18 * mm, f"{q['name']}, {A['name']}" if q.get("name") else f"Flood scenario: {A['name']}")
     c.setFont("Helvetica", 9); c.setFillColor(muted)
     c.drawString(15 * mm, Hh - 24 * mm, f"UK Flood Sandbox  |  run {res.get('run', run.name)}  |  {time.strftime('%d %B %Y')}  |  {A.get('area_km2', '')} km2, {A['H']} m cells")
     c.setFillColor(ink); c.setFont("Helvetica", 10)

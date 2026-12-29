@@ -34,6 +34,7 @@ with `python server.py`, it runs until you press Ctrl+C. The launcher and the se
   `UK Flood Sandbox.pyw` (Windows) and `UK Flood Sandbox.app` (macOS) run it; it uses only Python's standard library.
 - `server.py`: local web server and job runner (one storm at a time).
 - `presence.py`: which browser tabs have the app open, so the server can stop when the last one closes.
+- `places.py`: the place name suggested for a newly drawn area (OpenStreetMap's Nominatim reverse lookup).
 - `worker.py`: runs one storm in its own process and reports progress.
 - `areas.py`: area outlines, terrain and OpenStreetMap download, mesh building, map layers.
 - `estuary.py`: estuary registry, geometry, boundary data and the 1D estuary model.

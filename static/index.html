@@ -243,6 +243,8 @@ label.chk.big{font-size:14px;color:var(--ink)}
   .shapes{grid-template-columns:repeat(3,1fr)} .res{grid-template-columns:1fr} .thumb{width:120px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+  .scenname { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; font-size: 14px; }
+  .scenname input { flex: 1; max-width: 320px; font: inherit; padding: 4px 8px; }
 </style>
 </head>
 <body>
@@ -341,6 +343,8 @@ label.chk.big{font-size:14px;color:var(--ink)}
   <form class="dlg" id="stormForm" method="dialog" novalidate>
     <h2 id="stormTitle">Design a scenario</h2>
     <p class="sub">Combine rain, river flow, a burst water main, a blocked culvert and ground conditions.</p>
+    <label class="scenname" for="scenName">Name <input id="scenName" name="scen_name" maxlength="80" autocomplete="off"
+      placeholder="Scenario 001"></label>
     <div class="tabs" role="tablist" aria-label="Scenario parts">
       <button type="button" role="tab" data-tab="rain" aria-selected="true">Rain<i></i></button>
       <button type="button" role="tab" data-tab="river" aria-selected="false">River<i></i></button>
@@ -568,7 +572,7 @@ label.chk.big{font-size:14px;color:var(--ink)}
       <input type="range" id="cellSize" min="1" max="10" step="1" value="5">
       <output id="cellOut" for="cellSize">5 m</output>
     </label>
-    <input class="num" id="areaName" value="My area" aria-label="Area name" style="width:150px">
+    <label class="scenname" for="areaName" style="margin:0">Name <input id="areaName" value="" placeholder="e.g. Heaton, Newcastle upon Tyne" maxlength="60" style="width:300px"></label>
   </div>
   <p class="dhint" id="drawHint"></p>
   <p class="dhint" id="replaceNote" style="margin-top:-4px"></p>
@@ -1083,6 +1087,7 @@ function budget(pts){
   if(D.cell <= 2) msg += ' Cells this fine are slow, and mapped building outlines are rarely accurate to 1 to 2 m.';
   line.classList.add(cls); $('budgetTxt').textContent = msg;
   $('drawGo').disabled = !(D.done && cls !== 'red');
+  if(D.done) suggestName(D.pts);
 }
 // before preparing a large area: what to expect, and the option of coarser cells
 function confirmSize(pts){
@@ -1117,11 +1122,22 @@ function clearMap(){
   [shadeLayer, water, deepMarker, burstMarker].forEach(l => l && l.remove());
   water = deepMarker = burstMarker = null;
 }
+// A new area is named after the place it covers (OpenStreetMap's reverse lookup at its centre) unless the person
+// has typed a name; NAMEHINT is the last name filled in this way, replaced while the person hasn't changed it.
+let NAMEHINT = '';
+async function suggestName(pts){
+  const key = JSON.stringify(pts); if(suggestName.key === key || !pts.length) return; suggestName.key = key;
+  const lat = pts.reduce((s, p) => s + p[0], 0) / pts.length, lon = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  const r = await fetch(`/api/placename?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`).then(r => r.json()).catch(() => ({}));
+  const v = $('areaName').value.trim();
+  if(r.name && suggestName.key === key && (!v || v === NAMEHINT)) $('areaName').value = NAMEHINT = r.name;
+}
 function startDraw(){
   lockMap(true);
   setPlaying(false); clearMap();          // the current drawn area is replaced by the new one
   const old = [...$('areaSel').options].find(o => !o.textContent.endsWith('(preset)'));
   $('replaceNote').textContent = old ? `Preparing a new area replaces "${old.textContent}". Its simulation results are kept in the runs folder.` : '';
+  $('areaName').value = ''; NAMEHINT = ''; suggestName.key = null;     // named after the place once drawn
   document.body.classList.add('drawing'); $('drawbar').hidden = false;
   map.doubleClickZoom.disable(); resetShape(); hint();
   map.on('mousedown', dDown); map.on('mousemove', dMove); map.on('mouseup', dUp); map.on('click', dClick); map.on('dblclick', dDbl);
@@ -1184,10 +1200,11 @@ $('cellSize').oninput = e => { setCell(+e.target.value); budget(D.pts); };
 $('newArea').onclick = startDraw;
 $('drawCancel').onclick = () => { endDraw(); if(AREA) openArea(AREA.id); };
 $('drawGo').onclick = async () => {
+  if(!$('areaName').value.trim()){ $('drawHint').textContent = 'Give the area a name first.'; $('areaName').focus(); return; }
   const choice = await confirmSize(D.pts);
   if(choice === 'back') return;
   if(choice === 'ten'){ setCell(coarser(D.cell)); budget(D.pts); }
-  const body = {name: $('areaName').value || 'My area', poly: D.pts, H: D.cell};
+  const body = {name: $('areaName').value.trim(), poly: D.pts, H: D.cell};
   const shapeBounds = L.latLngBounds(D.pts);
   endDraw();
   $('runTitle').textContent = 'Preparing the area'; $('runDesc').textContent = `${body.name}: downloading terrain and map data, then building the mesh.`;
@@ -1222,7 +1239,7 @@ const form = $('stormForm');
 let burstLL = null;
 function params(){
   const fd = new FormData(form), n = k => +fd.get(k);
-  return {area: AREA.id, depth:n('depth'), duration:n('duration'), profile:fd.get('profile'), uplift:n('uplift'),
+  return {area: AREA.id, name: (fd.get('scen_name') || '').trim(), depth:n('depth'), duration:n('duration'), profile:fd.get('profile'), uplift:n('uplift'),
           ...(fd.get('profile') === 'custom' && RAIN ? {rain: RAIN.map(v => +v.toFixed(1)), rain_step: RSTEP} : {}),
           inflow:fd.get('inflow'), base_q:n('base_q'), factor:n('factor'),
           wave_base:n('wave_base'), wave_peak:n('wave_peak'), wave_start:n('wave_start'), wave_rise:n('wave_rise'), wave_fall:n('wave_fall'),
@@ -1433,7 +1450,14 @@ form.addEventListener('input', () => { syncForm(); clearTimeout(checkT); checkT 
 form.querySelectorAll('input[name=base_q]').forEach(e=>e.addEventListener('focus',()=>form.querySelector('input[value=base]').checked=true));
 form.querySelectorAll('input[name=factor]').forEach(e=>e.addEventListener('focus',()=>form.querySelector('input[value=gauge2012]').checked=true));
 let formArea = null;
+async function nameScenario(){          // the area's next Scenario NNN, unless the person has named this one
+  const v = $('scenName').value.trim();
+  if(v && !/^Scenario \d+$/.test(v)) return;
+  const r = await fetch('/api/scenario_name/' + encodeURIComponent(AREA.id)).then(r => r.json()).catch(() => ({}));
+  if(r.name) $('scenName').value = r.name;
+}
 $('newStorm').onclick = () => {
+  nameScenario();
   if(!AREA) return;
   setPlaying(false);
   if(formArea !== AREA.id){            // a new area: reset area-specific inputs
@@ -1509,8 +1533,8 @@ async function poll(p){
   else if(s.state==='processing'){ $('pstate').textContent = 'Preparing maps'; $('peta').textContent=''; }
   if(s.state==='done'){
     const res = await fetch('/api/result/'+jobId).then(r=>r.json());
-    if(R && R.area === res.area){ CMP = R; CMPLABEL = R.isBase ? '2012 replay' : 'Previous run'; }
-    $('dlgRun').close(); load(res, 'Your scenario: '+describe(res.params)); showResults(res); $('showResults').hidden = false; return;
+    if(R && R.area === res.area){ CMP = R; CMPLABEL = R.isBase ? '2012 replay' : ((R.params && R.params.name) || 'Previous run'); }
+    $('dlgRun').close(); load(res, (res.params.name || 'Your scenario') + ': ' + describe(res.params)); showResults(res); $('showResults').hidden = false; return;
   }
   if(s.state==='error'){
     if(s.error==='Cancelled'){ $('dlgRun').close(); return; }
@@ -1917,15 +1941,15 @@ async function fillRefs(){
   try { runs = await fetch('/api/runs/' + AREA.id).then(r => r.json()); } catch(e){}
   const opts = [];
   if(S && AREA.features && AREA.features.river_inflow) opts.push(['__base', '2012 replay']);
-  runs.filter(r => !R || r.id !== R.run).forEach(r => opts.push([r.id, `${r.id.slice(0, 13).replace('-', ' ')}: ${r.depth} mm of rain in ${r.duration} min` + (r.measures ? `, ${r.measures} defence${r.measures > 1 ? 's' : ''}` : ', no defences')]));
-  $('refSel').innerHTML = '<option value="">Nothing</option>' + opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  runs.filter(r => !R || r.id !== R.run).forEach(r => opts.push([r.id, `${r.name ? r.name + ', ' : ''}${r.id.slice(0, 13).replace('-', ' ')}: ${r.depth} mm of rain in ${r.duration} min` + (r.measures ? `, ${r.measures} defence${r.measures > 1 ? 's' : ''}` : ', no defences')]));
+  $('refSel').innerHTML = '<option value="">Nothing</option>' + opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
   if(CMP && CMP.run) $('refSel').value = CMP.run; else if(CMP && CMPLABEL === '2012 replay') $('refSel').value = '__base';
 }
 $('refSel').onchange = async e => {
   const v = e.target.value;
   if(!v) { CMP = null; CMPLABEL = ''; }
   else if(v === '__base') { const r = await fetch('/api/area/' + AREA.id).then(x => x.json()); CMP = r.baseline ? {stats: r.baseline} : null; CMPLABEL = '2012 replay'; }
-  else { CMP = await fetch('/api/result/' + v).then(x => x.json()); CMPLABEL = 'Run ' + v.slice(9, 13).replace(/(..)(..)/, '$1:$2'); }
+  else { CMP = await fetch('/api/result/' + v).then(x => x.json()); CMPLABEL = (CMP.params && CMP.params.name) || 'Run ' + v.slice(9, 13).replace(/(..)(..)/, '$1:$2'); }
   updateDiff(); showResults(R);
 };
 function updateDiff(){
@@ -2157,7 +2181,7 @@ $('showResults').onclick = () => R && showResults(R);
   }
   $('areaSel').value = first;
   await openArea(first);
-  if (saved) { load(saved, 'Saved run: ' + describe(saved.params)); $('showResults').hidden = false; showResults(saved); }
+  if (saved) { load(saved, (saved.params.name || 'Saved run') + ': ' + describe(saved.params)); $('showResults').hidden = false; showResults(saved); }
   addEventListener('load', () => fit());
   const cur = await fetch('/api/current').then(r=>r.json()).catch(()=>({}));
   if(cur.kind){ if(cur.kind==='run' && cur.params && cur.params.area !== AREA.id){ $('areaSel').value = cur.params.area; await openArea(cur.params.area); } attach(cur); }

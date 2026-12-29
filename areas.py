@@ -76,6 +76,8 @@ def new_area(name, poly_ll, H):
     from pyproj import Transformer
     from shapely.geometry import Polygon
     H = cell_size(H)
+    if not str(name or "").strip():
+        raise ValueError("give the area a name")
     if len(poly_ll) < 3:
         raise ValueError("draw at least three points")
     tf = Transformer.from_crs(4326, 27700, always_xy=True)
@@ -93,7 +95,7 @@ def new_area(name, poly_ll, H):
     NX, NY = int(math.ceil((x1 - X0) / H)), int(math.ceil((Y1 - y0) / H))
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30] or "area"
     aid = f"{slug}-{time.strftime('%m%d%H%M%S')}"
-    A = dict(id=aid, name=name.strip()[:60] or "My area", kind="drawn", H=H, X0=X0, Y1=Y1, NX=NX, NY=NY,
+    A = dict(id=aid, name=name.strip()[:60], kind="drawn", H=H, X0=X0, Y1=Y1, NX=NX, NY=NY,
              poly_bng=[list(p) for p in poly.exterior.coords], poly_ll=poly_ll,
              area_km2=round(poly.area / 1e6, 3), features=dict(river_inflow=False, culvert=False, auto_outflow=True),
              created=time.time(), dir=str(AREAS / aid))

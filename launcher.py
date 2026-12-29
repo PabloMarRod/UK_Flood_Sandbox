@@ -244,7 +244,9 @@ def start_choices(root=ROOT, max_runs=8):
         m = len(q.get("measures") or [])
         num = lambda v: f"{v:g}" if isinstance(v, (int, float)) else str(v)       # 35.0 -> 35
         detail = f"{num(q.get('depth'))} mm in {num(q.get('duration'))} min" + (f", {m} measure{'s' if m != 1 else ''}" if m else "")
-        runs.append({"id": rid, "area": q["area"], "label": names[q["area"]], "when": when, "detail": detail})
+        own = " ".join(str(q.get("name") or "").split())
+        runs.append({"id": rid, "area": q["area"], "label": own or names[q["area"]], "when": when,
+                     "detail": f"{names[q['area']]} · {detail}" if own else detail})
         if len(runs) >= max_runs: break
     return {"areas": areas, "runs": runs}
 

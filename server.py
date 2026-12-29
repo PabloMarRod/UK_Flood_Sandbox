@@ -69,6 +69,20 @@ def _bld_ring(A, k):
 PRESENCE = presence.Presence()        # the browser tabs that have the app open (see presence.py)
 
 
+def scenario_name(area, given):
+    """The name a run is saved under: the one given, else the next 'Scenario NNN' for that area (001 first)."""
+    given = " ".join(str(given or "").split())
+    if given:
+        return given[:80]
+    top = 0
+    for f in RUNS.glob("*/params.json"):
+        try: q = json.loads(f.read_text())
+        except (OSError, ValueError): continue
+        m = re.fullmatch(r"Scenario (\d+)", str(q.get("name") or "")) if q.get("area") == area else None
+        if m: top = max(top, int(m.group(1)))
+    return f"Scenario {top + 1:03d}"
+
+
 def job_running():
     """The kind of job running now, or None. Unlike api_current_kind() it changes nothing (that one stops the speed test)."""
     with LOCK:
@@ -539,6 +553,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, rofsw.compare(A, res, qs.get("layer", ["rofsw"])[0], int(qs.get("band", ["1"])[0])))
             except Exception as e:
                 return self._send(502, {"error": str(e)})
+        if p == "/api/placename":               # a suggested name for a newly drawn area (OpenStreetMap)
+            import places
+            from urllib.parse import urlparse as _up, parse_qs as _pq    # parse_qs is a local name in _get
+            qs = _pq(_up(self.path).query)
+            try: lat, lon = float(qs["lat"][0]), float(qs["lon"][0])
+            except (KeyError, ValueError): return self._send(400, {"error": "lat and lon needed"})
+            return self._send(200, {"name": places.suggest_name(lat, lon)})
+        if p.startswith("/api/scenario_name/"):   # the name the scenario form suggests: the area's next Scenario NNN
+            return self._send(200, {"name": scenario_name(p.rsplit("/", 1)[1], "")})
         if p.startswith("/api/runs/"):          # this area's runs, newest first (for choosing a comparison)
             aid = p.rsplit("/", 1)[1]; out = []
             for f in sorted(RUNS.glob("*/result.json"), reverse=True):
@@ -547,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     continue
                 if q.get("area") != aid: continue
-                out.append(dict(id=f.parent.name, measures=len(q.get("measures") or []),
+                out.append(dict(id=f.parent.name, name=q.get("name") or "", measures=len(q.get("measures") or []),
                                 names=[m.get("name") for m in (q.get("measures") or [])][:6], depth=q.get("depth"), duration=q.get("duration")))
                 if len(out) >= 30: break
             return self._send(200, out)
@@ -612,6 +635,7 @@ class Handler(BaseHTTPRequestHandler):
                 if busy():
                     return self._send(409, {"error": "Another job is running.", "busy": True})
                 rid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+                q["name"] = scenario_name(q["area"], q.get("name"))       # unnamed: the next Scenario NNN
                 run = RUNS / rid; run.mkdir(parents=True)
                 (run / "params.json").write_text(json.dumps(q))
                 proc = subprocess.Popen([sys.executable, str(ROOT / "worker.py"), str(run.resolve())], cwd=run)

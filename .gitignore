@@ -14,3 +14,16 @@ launcher.json
 areas/*/cache/scene.json
 areas/*/cache/rofsw*.npy
 areas/*/cache/_dsm_index.json
+
+# made by the app on your computer: drawn areas, your own uploads, download caches.
+# Preset areas stay tracked: a new preset needs its own "!areas/<id>/" line here.
+areas/*/
+!areas/jesmond-vale/
+areas/*/status.json
+areas/*/local/
+areas/*/local_upload/
+areas/*/sewer/
+areas/*/sewer_upload/
+areas/*/ifc/
+areas/*/ifc_upload/
+data/estuary_cache/

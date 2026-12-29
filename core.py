@@ -126,7 +126,7 @@ def validate(A, p):
     """Normalise and check user parameters for area A. Returns (params, warnings) or raises ValueError."""
     g = lambda k, d=None: p.get(k, d)
     F = A["features"]
-    q = dict(area=A["id"], depth=float(g("depth", 30)), duration=int(g("duration", 60)), profile=g("profile", "centre"),
+    q = dict(area=A["id"], name=" ".join(str(g("name") or "").split())[:80], depth=float(g("depth", 30)), duration=int(g("duration", 60)), profile=g("profile", "centre"),
              uplift=float(g("uplift", 0)), inflow=g("inflow", "base" if F.get("river_inflow") else "none"),
              base_q=float(g("base_q", 0.5)), factor=float(g("factor", 1.0)), wave_base=float(g("wave_base", 0.5)),
              wave_peak=float(g("wave_peak", 15)), wave_start=float(g("wave_start", 0)), wave_rise=float(g("wave_rise", 45)),

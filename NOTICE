@@ -16,7 +16,8 @@ SOFTWARE
 - Python packages listed in requirements.txt: each under its own licence (see the package metadata).
 
 DATA DOWNLOADED BY THE APP (not redistributed in this repository unless noted)
-- OpenStreetMap: buildings, roads, land cover, water, key sites. (c) OpenStreetMap contributors, Open Database
+- OpenStreetMap: buildings, roads, land cover, water, key sites, and the place names suggested for new areas
+  (Nominatim reverse lookup). (c) OpenStreetMap contributors, Open Database
   License (ODbL). Layers derived from it (e.g. buildings in GIS exports) carry ODbL obligations. ..... to confirm
 - Environment Agency: LIDAR composite DTM and DSM; flood monitoring and hydrology APIs; Spatial Flood Defences;
   Risk of Flooding from Surface Water (NaFRA2). Open Government Licence v3.0. ........................ to confirm
